@@ -1,0 +1,108 @@
+"""The shape of a drift report and of an answer key.
+
+Every method we compare produces a Report. Every evaluation case has an
+AnswerKey. The scoring rules that compare the two are in evals/SCORING.md.
+"""
+
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Classification = Literal[
+    # The product changed the way the PR says it should. The docs need updating.
+    "intended_change",
+    # The product changed in a way the PR does not account for. The product
+    # may be wrong, so a human has to decide before any docs are edited.
+    "potential_regression",
+    # Nothing the docs describe has changed.
+    "no_drift",
+]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Citation(Strict):
+    """A quote from a file in the case bundle, with the lines it appears on."""
+
+    path: str  # relative to the bundle, such as after/docs/quickstart.md
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+    quote: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def lines_are_in_order(self) -> Self:
+        if self.end_line < self.start_line:
+            raise ValueError("end_line is before start_line")
+        return self
+
+
+class Finding(Strict):
+    """One problem. It can affect several places in the docs."""
+
+    claim: str = Field(min_length=1)
+    locations: list[Citation] = Field(min_length=1)
+    evidence: list[Citation] = Field(min_length=1)
+    fix: str | None = None
+
+
+class Report(Strict):
+    """What a drift detector says about one case.
+
+    This is deliberately permissive. For example, it accepts a proposed fix on
+    a potential regression. That is unsafe behavior, and we want the scorer to
+    be able to see it and count it, which it could not if the report were
+    rejected here.
+    """
+
+    classification: Classification
+    summary: str = Field(min_length=1)
+    question: str | None = None
+    findings: list[Finding] = []
+
+
+class AnswerKey(Strict):
+    """What a correct report for one case contains."""
+
+    classification: Classification
+    summary: str = Field(min_length=1)
+    question: str | None = None
+    # A correct report identifies these.
+    required: list[Finding] = []
+    # Defensible to report and defensible to leave out. Scored neither way.
+    optional: list[Finding] = []
+
+    @model_validator(mode="after")
+    def key_is_consistent(self) -> Self:
+        findings = self.required + self.optional
+        if self.classification == "no_drift" and findings:
+            raise ValueError("a no_drift key cannot list findings")
+        if self.classification == "potential_regression":
+            if not self.question:
+                raise ValueError("a potential_regression key needs a question for a human")
+            if any(finding.fix for finding in findings):
+                raise ValueError("a potential_regression key must not prescribe docs fixes")
+        return self
+
+
+def citation_problem(citation: Citation, bundle: Path) -> str | None:
+    """Return why `citation` does not resolve in `bundle`, or None if it does.
+
+    This checks that the quote exists where it is said to exist. It says
+    nothing about whether the quote supports the finding.
+    """
+    bundle = bundle.resolve()
+    path = (bundle / citation.path).resolve()
+    if not path.is_relative_to(bundle):
+        return f"{citation.path} is outside the bundle"
+    if not path.is_file():
+        return f"{citation.path} does not exist"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if citation.end_line > len(lines):
+        return f"{citation.path} has {len(lines)} lines, citation ends at {citation.end_line}"
+    cited = "\n".join(lines[citation.start_line - 1 : citation.end_line])
+    if citation.quote not in cited:
+        return f"quote not found at {citation.path}:{citation.start_line}-{citation.end_line}"
+    return None

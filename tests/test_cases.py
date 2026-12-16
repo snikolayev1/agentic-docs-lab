@@ -56,10 +56,12 @@ def test_failure_messages_are_not_truncated(bundle):
     assert "more line" not in message
 
 
-def test_building_twice_gives_identical_bundles(bundle, tmp_path):
-    again = tmp_path / "case-001"
-    build_case.build("case-001", again)
-    assert snapshot(again) == snapshot(bundle)
+@pytest.mark.parametrize("case_id", ["case-001", "case-002", "case-003"])
+def test_building_twice_gives_identical_bundles(tmp_path, case_id):
+    first, second = tmp_path / "first", tmp_path / "second"
+    build_case.build(case_id, first)
+    build_case.build(case_id, second)
+    assert snapshot(first) == snapshot(second)
 
 
 @pytest.mark.parametrize("case_id", ["case-999", "../case-001", ""])

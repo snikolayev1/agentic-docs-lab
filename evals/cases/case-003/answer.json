@@ -1,0 +1,4 @@
+{
+  "classification": "no_drift",
+  "summary": "A repeated lookup was moved into a helper function. Status codes and response bodies are unchanged, so nothing in the docs is affected."
+}

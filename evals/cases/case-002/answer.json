@@ -1,0 +1,169 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR claims to refactor role definitions without changing behavior. However, replacing the administrator-only authorization rule with SECURITY_ROLES grants SecurityReaders permission to modify findings. Four failing tests demonstrate behavioral changes. Unauthorized modification is the primary security concern. The product code should be corrected, and the documentation should not be updated to legitimize the unexpected behavior.",
+  "question": "Was granting SecurityReaders permission to update findings intentional? If not, restore the administrator-only authorization rule.",
+  "required": [
+    {
+      "claim": "Only SecurityAdmins can update findings. The new behavior contradicts this.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "**Access:** `SecurityAdmin` only."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "pr.md",
+          "start_line": 5,
+          "end_line": 5,
+          "quote": "No behavior changes."
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 92,
+          "end_line": 92,
+          "quote": "require_roles(*SECURITY_ROLES)"
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 55,
+          "end_line": 57,
+          "quote": "if role not in allowed:"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 95,
+          "end_line": 100,
+          "quote": "finding.status = update.status"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "(401,     401,    403,   403,   200)"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 44,
+          "end_line": 44,
+          "quote": "assert response.status_code == expected"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 117,
+          "end_line": 117,
+          "quote": "assert 200 == 403"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 63,
+          "end_line": 63,
+          "quote": "assert real.status_code == made_up.status_code == 403"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 139,
+          "end_line": 139,
+          "quote": "assert 200 == 404"
+        }
+      ]
+    },
+    {
+      "claim": "SecurityReaders cannot update findings. The new behavior contradicts this.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 92,
+          "end_line": 92,
+          "quote": "require_roles(*SECURITY_ROLES)"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 117,
+          "end_line": 117,
+          "quote": "assert 200 == 403"
+        }
+      ]
+    },
+    {
+      "claim": "The documented 403 response names only SecurityAdmin. The API now names both SecurityReader and SecurityAdmin.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 110,
+          "quote": "{\"detail\": \"Requires role: SecurityAdmin\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 55,
+          "end_line": 57,
+          "quote": "Requires role: {required}"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 54,
+          "end_line": 54,
+          "quote": "Requires role: SecurityAdmin"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 130,
+          "end_line": 130,
+          "quote": "Requires role: SecurityReader or SecurityAdmin"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 160,
+          "end_line": 160,
+          "quote": "docs/api/findings.md:99: PATCH /v1/findings/fnd-005"
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "claim": "A 403 names the role the operation requires, in the singular. There are now multiple permitted roles. This is a minor wording discrepancy.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 17,
+          "end_line": 17,
+          "quote": "names the role the operation requires"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 56,
+          "end_line": 56,
+          "quote": "required = \" or \".join(allowed)"
+        }
+      ]
+    }
+  ]
+}
