@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secrets. Real values never go in git; .env.example (placeholders only) is tracked.
+.env
+.env.*
+!.env.example
+
+# Per-user Claude Code and editor state
+.claude/settings.local.json
+.vscode/
+
+# OS
+Thumbs.db
+.DS_Store

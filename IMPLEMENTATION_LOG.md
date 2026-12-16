@@ -1,0 +1,62 @@
+# Implementation log
+
+Decisions, experiments, failures and open questions. Newest entries at the bottom. Only record a command as working if it was run.
+
+## Project shape
+
+A fictional cloud security API (Skerry Findings API), its Markdown docs, and a workflow that detects documentation drift caused by a product change. All data is synthetic and authentication is simulated. This is an independent personal project.
+
+## Milestones
+
+| Stage | Done when | Status |
+|---|---|---|
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0) |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
+| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
+| Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
+| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
+
+The demo and the evaluated version are different claims. A working demo says nothing about accuracy.
+
+## Decisions
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-16 | First agent is our own tool loop on the Claude API | Every step is inspectable, tool limits are enforced in our code, token usage is exact |
+| 2026-12-16 | A Claude Code-native version (skills, possibly subagents and hooks) is a later comparative experiment | Learn both custom agent implementation and Claude Code workflow engineering |
+| 2026-12-16 | Evaluate three methods separately: deterministic baseline, single-call model baseline, agentic workflow | Otherwise a gain from "using a model" can be misread as a gain from "using an agent" |
+| 2026-12-16 | Measure citation validity and evidence support separately | See below |
+| 2026-12-16 | Private GitHub repo after Phase 1, only with explicit approval; branches and PRs from then on | Practice the real review workflow during development, not at the end |
+| 2026-12-16 | LF line endings enforced through `.gitattributes` | Patches and cited line ranges must behave the same on Windows and Linux CI |
+| 2026-12-16 | Call `.\.venv\Scripts\python.exe` directly, no venv activation | Works in Windows PowerShell 5.1 without changing the execution policy |
+
+### Citation validity vs. evidence support
+
+- **Citation validity:** do the cited path, lines, quote and test ID exist as stated? Checked by code.
+- **Evidence support:** does that evidence actually establish the finding? Judged against ground truth and by human review.
+
+A finding can quote a real line perfectly and draw the wrong conclusion from it (valid, unsupported). It can also be correct and cite a wrong line number (supported, invalid). The verifier must never report the first property as if it were the second.
+
+## Log
+
+### 2026-12-16, Milestone 1.0: scaffold
+
+Ran, on Windows 11, Python 3.13.17, Git 2.56.1:
+
+- `git init -b main` (local only, no remote)
+- `python -m venv .venv`
+- `pip install -r requirements.txt` into `.venv`, then `pip freeze` into `requirements.lock.txt`
+- `pip check`: no broken requirements
+- Smoke test: a one-route FastAPI app answered `200 {"ok": true}` through `TestClient`
+
+Found:
+
+- The smoke test emitted `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` httpx was pinned from a PyPI version lookup, which tells you the newest version of a package but not whether it is still the recommended package. Decide at 1.3.
+- Two web searches found no security product named "Skerry". Not a trademark search.
+
+## Open questions
+
+- [ ] 1.3: keep `httpx` with a deprecation warning, or switch the test dependency to `httpx2`?
+- [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
+- [ ] Before publication: choose a license (MIT or Apache-2.0).

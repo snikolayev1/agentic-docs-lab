@@ -1,0 +1,21 @@
+# Agentic Docs Lab
+
+A fictional cloud security API with a documentation-drift detection workflow. This is a learning and portfolio project: the owner needs to understand, run and explain every part.
+
+## How we work
+
+- Work one milestone at a time and stop at its checkpoint. Current status is in `IMPLEMENTATION_LOG.md`.
+- At each checkpoint give exact PowerShell 5.1 commands, the expected output and troubleshooting steps. Leave the checkpoint actions for the owner to perform.
+- Record decisions, failures and open questions in `IMPLEMENTATION_LOG.md`.
+
+## Commands
+
+- Python: `.\.venv\Scripts\python.exe` (do not rely on venv activation)
+- Install: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
+
+## Boundaries
+
+- Synthetic data and original content only. No employer material, and nothing copied from the private reference folder.
+- Secrets go only in the gitignored `.env`. Never set `ANTHROPIC_API_KEY` as a user or system environment variable.
+- Ask before creating remote resources, pushing, spending money or installing anything globally.
+- Never report a command or test as passing unless it was run.
