@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.3) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0 to 1.3 done, 1.4 awaiting owner checkpoint) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -30,6 +30,7 @@ The demo and the evaluated version are different claims. A working demo says not
 | 2026-12-16 | Private GitHub repo after Phase 1, only with explicit approval; branches and PRs from then on | Practice the real review workflow during development, not at the end |
 | 2026-12-16 | LF line endings enforced through `.gitattributes` | Patches and cited line ranges must behave the same on Windows and Linux CI |
 | 2026-12-16 | Call `.\.venv\Scripts\python.exe` directly, no venv activation | Works in Windows PowerShell 5.1 without changing the execution policy |
+| 2026-12-16 | Migrate the test client dependency from `httpx` to `httpx2`, as its own commit at the start of 1.4 | Starlette's test client has deprecated `httpx` and prefers `httpx2` when installed |
 
 ### Citation validity vs. evidence support
 
@@ -100,9 +101,40 @@ Found:
 - Checked that the suite catches a permission regression: in a scratch copy, adding `SecurityReader` to the roles allowed to PATCH produced 3 failures and 49 passes.
 - `httpx2` on PyPI (2.18.1, checked today) lists httpx's original author, is BSD-3-Clause and is hosted at github.com/pydantic/httpx2. Starlette's test client already prefers it when installed. Not installed; awaiting the owner's decision.
 
+### 2026-12-16, end of session: 1.3 complete
+
+- The owner ran the suite (52 passed), introduced the authorization regression, observed the failures, restored the code and confirmed 52 passing again.
+- Owner's diagnosis of the regression: the code was wrong, not the test. SecurityReaders can already read findings, so resource enumeration is secondary; the primary issue is privilege escalation to a write permission reserved for SecurityAdmin.
+- Verified commit `3f7a2de`: the six expected files, no changes under `src/` since 1.2, clean working tree, 52 tests passing with the httpx deprecation warning.
+
+### 2026-12-16, Milestone 1.4: httpx2 migration and OpenAPI export
+
+httpx2 migration (own commit, only `requirements.txt` and `requirements.lock.txt`):
+
+- Trialed in a scratch venv first, with all other packages constrained to their locked versions.
+- Lockfile change: removed `httpx` and `httpcore`, added `httpx2` 2.18.1, `httpcore2` 2.18.1 and `truststore` 0.10.5. Nothing else moved.
+- `pip check` clean and all 52 tests from 1.3 passing without the deprecation warning, both in `.venv` and in a fresh venv installed from the new lockfile.
+
+OpenAPI:
+
+- `scripts/export_openapi.py` writes `openapi/openapi.json` from the app. The file is committed so contract changes are reviewable as a diff.
+- Two tests: the committed file is valid OpenAPI, and it matches what the app generates now. The second prints a unified diff and the command to fix it. 54 tests pass.
+
+Checked in a scratch copy:
+
+- Changing the PATCH `summary` without re-exporting fails the sync test with a one-line diff. Re-exporting fixes it.
+- Adding `SecurityReader` to the roles allowed to PATCH leaves the generated document identical, so both OpenAPI tests pass. Only the access tests catch it (3 failures). The spec records that a bearer token is needed and that a 403 is possible, but no role names.
+
+## Next steps
+
+1. **Owner's 1.4 checkpoint:** commit the httpx2 migration, inspect the PATCH operation in the spec, run the two experiments, review staged files and commit 1.4.
+2. **Milestone 1.5, only after the checkpoint is complete:** the six docs pages with example, link and lint checks.
+
+The private GitHub repo comes after Phase 1 and needs explicit approval.
+
 ## Open questions
 
-- [ ] Keep `httpx` with a deprecation warning, or switch the test dependency to `httpx2`?
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
+- [ ] Before Phase 2: role requirements are invisible in the OpenAPI document, so a baseline that only diffs the spec would miss a change in who may call an endpoint. Options: give the baseline other inputs (access tests, source), or publish roles in the spec (for example as an `x-required-roles` extension), or keep it as a documented blind spot of the baseline.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
