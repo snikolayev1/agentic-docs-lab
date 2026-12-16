@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.1) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -54,6 +54,16 @@ Found:
 
 - The smoke test emitted `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` httpx was pinned from a PyPI version lookup, which tells you the newest version of a package but not whether it is still the recommended package. Decide at 1.3.
 - Two web searches found no security product named "Skerry". Not a trademark search.
+
+### 2026-12-16, Milestone 1.1: app skeleton
+
+Added `src/skerry/main.py` with one endpoint, `GET /health`. Ran it under uvicorn and checked over HTTP:
+
+- `GET /health` returned 200 `{"status":"ok"}`
+- `GET /nope` returned 404
+- `POST /health` returned 405 with `allow: GET`, with no code of ours handling it
+- `GET /docs` returned 200
+- The generated schema has `"const": "ok"` for `status`, from the `Literal["ok"]` annotation
 
 ## Open questions
 

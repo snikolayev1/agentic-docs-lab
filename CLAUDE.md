@@ -11,7 +11,8 @@ A fictional cloud security API with a documentation-drift detection workflow. Th
 ## Commands
 
 - Python: `.\.venv\Scripts\python.exe` (do not rely on venv activation)
-- Install: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
+- Install the locked environment: `.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt`
+- Run the API: `.\.venv\Scripts\python.exe -m uvicorn skerry.main:app --app-dir src`
 
 ## Boundaries
 
