@@ -1,9 +1,12 @@
 """Checks that evaluation cases build reproducibly and expose only what they should."""
 
 import json
+import subprocess
 
 import build_case
 import pytest
+
+CASE_IDS = sorted(path.name for path in build_case.CASES_DIR.iterdir() if path.is_dir())
 
 
 @pytest.fixture(scope="module")
@@ -62,6 +65,37 @@ def test_building_twice_gives_identical_bundles(tmp_path, case_id):
     build_case.build(case_id, first)
     build_case.build(case_id, second)
     assert snapshot(first) == snapshot(second)
+
+
+def numstat(arguments, cwd):
+    """Run a git command that prints `added <tab> removed <tab> path` per file."""
+    result = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", *arguments], cwd=cwd, capture_output=True, text=True
+    )
+    # `git diff --no-index` exits with 1 when the files differ.
+    assert result.returncode in (0, 1), result.stderr
+    return [line.split("\t") for line in result.stdout.splitlines()]
+
+
+# A patch can apply correctly and still be a bad description of the change. If
+# line endings change while a patch is generated, it deletes and re-adds every
+# line of a file, and the real change is buried in the diff a detector reads.
+# Assumes that cases modify existing files and do not add or delete files.
+@pytest.mark.parametrize("case_id", CASE_IDS)
+def test_change_diff_contains_only_the_real_change(tmp_path, case_id):
+    bundle = tmp_path / "bundle"
+    build_case.build(case_id, bundle)
+
+    stated = numstat(["apply", "--numstat", "change.diff"], cwd=bundle)
+    assert stated, "change.diff does not touch any files"
+
+    for added, removed, path in stated:
+        fresh = numstat(["diff", "--no-index", "--numstat", f"before/{path}", f"after/{path}"], bundle)
+        real = fresh[0][:2] if fresh else ["0", "0"]
+        assert [added, removed] == real, (
+            f"{path}: change.diff adds {added} and removes {removed} lines, "
+            f"but the file really changed by +{real[0]} -{real[1]}"
+        )
 
 
 @pytest.mark.parametrize("case_id", ["case-999", "../case-001", ""])
