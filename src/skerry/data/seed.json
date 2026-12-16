@@ -1,0 +1,36 @@
+{
+  "assets": [
+    {"id": "ast-001", "name": "billing-exports", "type": "storage_bucket", "region": "north-1"},
+    {"id": "ast-002", "name": "checkout-api", "type": "virtual_machine", "region": "north-1"},
+    {"id": "ast-003", "name": "orders-db", "type": "database", "region": "north-1"},
+    {"id": "ast-004", "name": "staging-cluster", "type": "kubernetes_cluster", "region": "west-2"},
+    {"id": "ast-005", "name": "report-worker", "type": "serverless_function", "region": "west-2"},
+    {"id": "ast-006", "name": "marketing-assets", "type": "storage_bucket", "region": "west-2"},
+    {"id": "ast-007", "name": "analytics-db", "type": "database", "region": "east-3"},
+    {"id": "ast-008", "name": "bastion-host", "type": "virtual_machine", "region": "east-3"},
+    {"id": "ast-009", "name": "prod-cluster", "type": "kubernetes_cluster", "region": "east-3"},
+    {"id": "ast-010", "name": "image-resizer", "type": "serverless_function", "region": "north-1"}
+  ],
+  "findings": [
+    {"id": "fnd-001", "asset_id": "ast-001", "title": "Bucket allows public read access", "severity": "critical", "status": "open"},
+    {"id": "fnd-002", "asset_id": "ast-001", "title": "Access logging is disabled", "severity": "low", "status": "open"},
+    {"id": "fnd-003", "asset_id": "ast-002", "title": "OS image is missing security patches", "severity": "high", "status": "in_progress"},
+    {"id": "fnd-004", "asset_id": "ast-002", "title": "Instance has a public IP address", "severity": "medium", "status": "suppressed"},
+    {"id": "fnd-005", "asset_id": "ast-003", "title": "Encryption at rest is disabled", "severity": "high", "status": "open"},
+    {"id": "fnd-006", "asset_id": "ast-003", "title": "Automated backups are disabled", "severity": "medium", "status": "resolved"},
+    {"id": "fnd-007", "asset_id": "ast-004", "title": "Cluster API endpoint is internet-facing", "severity": "high", "status": "open"},
+    {"id": "fnd-008", "asset_id": "ast-004", "title": "Containers run as root", "severity": "medium", "status": "in_progress"},
+    {"id": "fnd-009", "asset_id": "ast-005", "title": "Function role grants wildcard permissions", "severity": "critical", "status": "open"},
+    {"id": "fnd-010", "asset_id": "ast-005", "title": "Runtime version is end of life", "severity": "medium", "status": "open"},
+    {"id": "fnd-011", "asset_id": "ast-006", "title": "Bucket versioning is disabled", "severity": "low", "status": "resolved"},
+    {"id": "fnd-012", "asset_id": "ast-006", "title": "CORS policy allows any origin", "severity": "medium", "status": "open"},
+    {"id": "fnd-013", "asset_id": "ast-007", "title": "Database accepts unencrypted connections", "severity": "high", "status": "open"},
+    {"id": "fnd-014", "asset_id": "ast-007", "title": "Audit logging is disabled", "severity": "low", "status": "suppressed"},
+    {"id": "fnd-015", "asset_id": "ast-008", "title": "SSH is open to all addresses", "severity": "critical", "status": "in_progress"},
+    {"id": "fnd-016", "asset_id": "ast-008", "title": "Password authentication is enabled", "severity": "high", "status": "resolved"},
+    {"id": "fnd-017", "asset_id": "ast-009", "title": "Network policies are not enforced", "severity": "high", "status": "open"},
+    {"id": "fnd-018", "asset_id": "ast-009", "title": "Image signatures are not verified", "severity": "medium", "status": "open"},
+    {"id": "fnd-019", "asset_id": "ast-010", "title": "Environment variables contain a plaintext credential", "severity": "critical", "status": "resolved"},
+    {"id": "fnd-020", "asset_id": "ast-010", "title": "Function timeout is set to the maximum", "severity": "low", "status": "open"}
+  ]
+}

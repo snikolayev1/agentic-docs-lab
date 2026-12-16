@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.1) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.2) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -64,6 +64,25 @@ Added `src/skerry/main.py` with one endpoint, `GET /health`. Ran it under uvicor
 - `POST /health` returned 405 with `allow: GET`, with no code of ours handling it
 - `GET /docs` returned 200
 - The generated schema has `"const": "ok"` for `status`, from the `Literal["ok"]` annotation
+
+### 2026-12-16, Milestone 1.2: assets, findings and simulated auth
+
+Added the five `/v1` endpoints, 10 synthetic assets and 20 synthetic findings.
+
+Design choices:
+
+- Authentication (`authenticate`, 401) and authorization (`require_roles`, 403) are separate functions. Changing who may call a route is a change to that route's `dependencies` list.
+- Error responses are declared per route with `responses=`, because FastAPI does not infer them from a raised `HTTPException`. Forgetting one would make the OpenAPI document wrong while the API still works.
+- `StatusUpdate` forbids extra fields, so an attempt to PATCH `severity` fails loudly.
+- Data is in memory. Restarting the server restores the seed state.
+
+Checked by hand with `curl.exe` against uvicorn (automated tests come in 1.3):
+
+- No token and an unknown token: 401 with `www-authenticate: Bearer`
+- Viewer and SecurityReader on PATCH: 403. SecurityAdmin on PATCH: 200, and a following GET shows the new status
+- SecurityAdmin on a nonexistent finding ID: 404
+- Viewer PATCH on a nonexistent finding ID: 403, because authorization runs before the lookup
+- PATCH with only `severity` in the body: 422
 
 ## Open questions
 
