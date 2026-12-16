@@ -4,6 +4,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Evaluation bundles, rebuilt on demand by scripts/build_case.py
+/work/
+
 # Secrets. Real values never go in git; .env.example (placeholders only) is tracked.
 .env
 .env.*

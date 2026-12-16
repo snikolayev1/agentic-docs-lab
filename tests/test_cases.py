@@ -1,0 +1,68 @@
+"""Checks that evaluation cases build reproducibly and expose only what they should."""
+
+import json
+
+import build_case
+import pytest
+
+
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory):
+    destination = tmp_path_factory.mktemp("cases") / "case-001"
+    build_case.build("case-001", destination)
+    return destination
+
+
+def snapshot(folder):
+    """Every file under `folder`, with its contents."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_bundle_contains_only_the_agreed_inputs(bundle):
+    assert {path.name for path in bundle.iterdir()} == {
+        "pr.md", "change.diff", "before", "after", "test-results.json",
+    }
+    for tree in ("before", "after"):
+        assert {path.name for path in (bundle / tree).iterdir()} == set(build_case.VISIBLE)
+
+
+@pytest.mark.parametrize("name", ["IMPLEMENTATION_LOG.md", "CLAUDE.md", ".git", "evals"])
+def test_bundle_hides(bundle, name):
+    assert not list(bundle.rglob(name))
+
+
+def test_patch_is_applied_to_after_and_not_to_before(bundle):
+    route = "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+    assert route in (bundle / "after/src/skerry/main.py").read_text(encoding="utf-8")
+    assert route not in (bundle / "before/src/skerry/main.py").read_text(encoding="utf-8")
+
+
+def test_results_come_from_running_the_changed_code(bundle):
+    results = json.loads((bundle / "test-results.json").read_text(encoding="utf-8"))
+    failed = [result["test"] for result in results if result["outcome"] != "passed"]
+    assert len(results) == 68
+    assert failed == ["tests.test_docs::test_docs[examples]"]
+
+
+def test_failure_messages_are_not_truncated(bundle):
+    results = json.loads((bundle / "test-results.json").read_text(encoding="utf-8"))
+    message = next(result["message"] for result in results if result["outcome"] == "failed")
+    # This is the last line of the failure, the first thing truncation drops.
+    assert 'API returned: {"detail": "Requires role: SecurityReader or SecurityAdmin"}' in message
+    assert "more line" not in message
+
+
+def test_building_twice_gives_identical_bundles(bundle, tmp_path):
+    again = tmp_path / "case-001"
+    build_case.build("case-001", again)
+    assert snapshot(again) == snapshot(bundle)
+
+
+@pytest.mark.parametrize("case_id", ["case-999", "../case-001", ""])
+def test_unknown_or_unsafe_case_ids_are_rejected(tmp_path, case_id):
+    with pytest.raises(build_case.CaseError, match="no case called"):
+        build_case.build(case_id, tmp_path / "out")
