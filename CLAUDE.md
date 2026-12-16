@@ -14,6 +14,7 @@ A fictional cloud security API with a documentation-drift detection workflow. Th
 - Install the locked environment: `.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt`
 - Run the API: `.\.venv\Scripts\python.exe -m uvicorn skerry.main:app --app-dir src`
 - Run the tests: `.\.venv\Scripts\python.exe -m pytest`
+- Run only the docs checks: `.\.venv\Scripts\python.exe -m pytest tests\test_docs.py`
 - Regenerate `openapi/openapi.json` after an API change: `.\.venv\Scripts\python.exe scripts\export_openapi.py`
 
 ## Boundaries

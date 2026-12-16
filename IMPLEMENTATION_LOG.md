@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0 to 1.3 done, 1.4 awaiting owner checkpoint) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0 to 1.4 done, 1.5 awaiting owner checkpoint) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -31,6 +31,7 @@ The demo and the evaluated version are different claims. A working demo says not
 | 2026-12-16 | LF line endings enforced through `.gitattributes` | Patches and cited line ranges must behave the same on Windows and Linux CI |
 | 2026-12-16 | Call `.\.venv\Scripts\python.exe` directly, no venv activation | Works in Windows PowerShell 5.1 without changing the execution policy |
 | 2026-12-16 | Migrate the test client dependency from `httpx` to `httpx2`, as its own commit at the start of 1.4 | Starlette's test client has deprecated `httpx` and prefers `httpx2` when installed |
+| 2026-12-16 | The drift workflow investigates several sources: source code including authorization logic, Git diffs, test definitions, actual test results, the OpenAPI document and the docs | Owner's conclusion from the 1.4 experiment: a privilege escalation left the OpenAPI document valid, in sync and unchanged |
 
 ### Citation validity vs. evidence support
 
@@ -125,16 +126,30 @@ Checked in a scratch copy:
 - Changing the PATCH `summary` without re-exporting fails the sync test with a one-line diff. Re-exporting fixes it.
 - Adding `SecurityReader` to the roles allowed to PATCH leaves the generated document identical, so both OpenAPI tests pass. Only the access tests catch it (3 failures). The spec records that a bearer token is needed and that a 403 is possible, but no role names.
 
+The owner completed the 1.4 checkpoint: httpx2 in `8e4b53b`, 1.4 in `c3203b8`.
+
+### 2026-12-16, Milestone 1.5: docs and docs checks
+
+- Six pages under `docs/`. An HTTP example is a request block followed by the expected response block.
+- Three stdlib-only checkers in `scripts/`: relative links and heading anchors, structural lint, and examples executed against the app. No new dependencies.
+- `tests/test_docs.py` runs all three on the real docs, and runs each against pages that are wrong on purpose. 68 tests in total.
+- One broken link is seeded for the owner's checkpoint, so the handover state is 67 passing and 1 failing. With it fixed, in a scratch copy, all 68 pass.
+- The two `curl.exe` commands in the quickstart were run against uvicorn. The checker does not execute them.
+- Link checking skips external URLs and approximates GitHub's anchor algorithm (no handling of duplicate headings).
+
+Checked in a scratch copy:
+
+- Changing the roles table to say SecurityReader can update findings, which is false, leaves all 68 tests passing. No deterministic check reads the meaning of prose. This is the gap the agent is meant to address.
+- Restricting both findings read endpoints to SecurityReader and SecurityAdmin (the planned Phase 2 change) makes exactly one doc example fail: the Viewer request in the quickstart. False access statements elsewhere in the docs are not flagged.
+
 ## Next steps
 
-1. **Owner's 1.4 checkpoint:** commit the httpx2 migration, inspect the PATCH operation in the spec, run the two experiments, review staged files and commit 1.4.
-2. **Milestone 1.5, only after the checkpoint is complete:** the six docs pages with example, link and lint checks.
-
-The private GitHub repo comes after Phase 1 and needs explicit approval.
+1. **Owner's 1.5 checkpoint:** find and fix the seeded link from the checker output, run the false-claim experiment, review staged files and commit.
+2. That completes Phase 1. Then, each needing the owner's go-ahead: create the private GitHub repo, and start Phase 2.
 
 ## Open questions
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
-- [ ] Before Phase 2: role requirements are invisible in the OpenAPI document, so a baseline that only diffs the spec would miss a change in who may call an endpoint. Options: give the baseline other inputs (access tests, source), or publish roles in the spec (for example as an `x-required-roles` extension), or keep it as a documented blind spot of the baseline.
+- [ ] Before Phase 2: role requirements are invisible in the OpenAPI document. It is decided that the drift workflow reads more than the spec. Still open is what the *deterministic baseline* gets: other inputs (access tests, source), roles published in the spec (for example as an `x-required-roles` extension), or nothing, with this kept as a documented blind spot.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
