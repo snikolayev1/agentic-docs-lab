@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.2) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.3) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -84,8 +84,25 @@ Checked by hand with `curl.exe` against uvicorn (automated tests come in 1.3):
 - Viewer PATCH on a nonexistent finding ID: 403, because authorization runs before the lookup
 - PATCH with only `severity` in the body: 422
 
+### 2026-12-16, Milestone 1.3: automated tests
+
+Added 52 tests under `tests/`, run with `.\.venv\Scripts\python.exe -m pytest`. All pass, with the known httpx deprecation warning.
+
+Design choices:
+
+- The access policy is one table in `tests/test_access.py`: six endpoints by five kinds of caller, expanded into 30 test cases. In Phase 2 the drift change should show up as a small diff to this table.
+- Each test gets a fresh copy of the findings, because the store is module-level state and PATCH mutates it.
+- Tests for rejected writes read the finding back. A 403 or 422 alone does not prove nothing was stored.
+
+Found:
+
+- FastAPI parses a body declared as JSON before it runs dependencies. An anonymous PATCH with malformed JSON and `Content-Type: application/json` gets 422, not 401. The same body with no `Content-Type` gets 401. The first version of the test omitted the header and failed. Both cases are now pinned as current behavior.
+- Checked that the suite catches a permission regression: in a scratch copy, adding `SecurityReader` to the roles allowed to PATCH produced 3 failures and 49 passes.
+- `httpx2` on PyPI (2.18.1, checked today) lists httpx's original author, is BSD-3-Clause and is hosted at github.com/pydantic/httpx2. Starlette's test client already prefers it when installed. Not installed; awaiting the owner's decision.
+
 ## Open questions
 
-- [ ] 1.3: keep `httpx` with a deprecation warning, or switch the test dependency to `httpx2`?
+- [ ] Keep `httpx` with a deprecation warning, or switch the test dependency to `httpx2`?
+- [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
