@@ -10,7 +10,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 
 | Stage | Done when | Status |
 |---|---|---|
-| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | In progress (1.0 to 1.4 done, 1.5 awaiting owner checkpoint) |
+| Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
@@ -142,10 +142,18 @@ Checked in a scratch copy:
 - Changing the roles table to say SecurityReader can update findings, which is false, leaves all 68 tests passing. No deterministic check reads the meaning of prose. This is the gap the agent is meant to address.
 - Restricting both findings read endpoints to SecurityReader and SecurityAdmin (the planned Phase 2 change) makes exactly one doc example fail: the Viewer request in the quickstart. False access statements elsewhere in the docs are not flagged.
 
+The owner completed the 1.5 checkpoint in `f14534f`, including fixing the seeded link and confirming that a false permissions claim passes all checks. Their proposed review finding for that claim: identify the SecurityReader cell, cite the authorization rule in `main.py` and the access policy test in `test_access.py`, recommend changing Yes to No.
+
+### 2026-12-16, Phase 1 closed and private repository created
+
+- Verified `f14534f` in a fresh clone with a new venv installed from the lockfile: `pip check` clean, 68 tests passing.
+- Reviewed all commits before pushing: paths ever committed, author and committer addresses (GitHub noreply only), and pattern searches for credentials, private keys, email addresses, local paths and employer or reference terms. Nothing to remove.
+- With the owner's approval, created `snikolayev1/agentic-docs-lab` as a private repository, confirmed its visibility before pushing, and pushed `main`. GitHub's `main` matched local `f14534f`.
+- From here, changes go through branches and pull requests.
+
 ## Next steps
 
-1. **Owner's 1.5 checkpoint:** find and fix the seeded link from the checker output, run the false-claim experiment, review staged files and commit.
-2. That completes Phase 1. Then, each needing the owner's go-ahead: create the private GitHub repo, and start Phase 2.
+Phase 2 (drift cases and deterministic baseline) has not been started. An implementation plan is to be presented to the owner and approved first.
 
 ## Open questions
 
