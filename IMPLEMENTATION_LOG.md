@@ -11,13 +11,28 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 done, 2.2 awaiting owner checkpoint) |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
 
 The demo and the evaluated version are different claims. A working demo says nothing about accuracy.
+
+### Later: Terraform scenario
+
+Added to the roadmap at the owner's request on 2026-12-16. Not before the agentic workflow is complete and evaluated (after Phase 4), and it does not change the milestones above.
+
+Goal: practical infrastructure-as-code literacy. Reading Terraform, understanding how resources, permissions and security settings are defined, spotting misconfigurations, seeing how an infrastructure change makes docs false, and running basic validation and security checks.
+
+Intended scope:
+
+- One small Terraform file for a fictional Skerry resource (for example a bucket for findings exports) and one docs page that describes its security properties.
+- One or two evaluation cases in the existing format: base commit, patch, PR description, answer key. For example, a change described as cleanup that makes the bucket public.
+- Static checks only: format, validate and a security scanner. No `terraform apply`, no cloud account, no credentials, no cost. Installing any tool needs approval at the time.
+- Results on these cases are reported separately from the original three.
+
+Out of scope: modules, remote state, multiple environments, deployment pipelines.
 
 ## Decisions
 
@@ -189,12 +204,35 @@ Found:
 
 - case-002 did not build identically twice: pytest tracebacks contain memory addresses, which ended up in `test-results.json`. The determinism test from 2.1 only built case-001, whose failure has no traceback. The test now covers all three cases (it failed on case-002 before the fix) and the build script normalizes the addresses.
 
+### 2026-12-16, fix: line endings in case bundles
+
+Branch `fix/case-002-diff`, before any 2.3 work. Two bugs with one root cause, `core.autocrlf=true`, the Git for Windows default:
+
+1. `case-002/change.patch` rewrote every line of both files it touched. It had been generated after a `git checkout` in a scratch repo, which converted the files to CRLF. Reproduced in a throwaway repo: a one-line edit produced a five-line-added, five-line-removed diff of a five-line file.
+2. `build_case.py` ran `git apply` with the machine's settings, so every patched file in `after/` was written with CRLF while `before/` was LF. All tests passed. Found by writing the regression test for the first bug and running it before the fix: case-002 passed, because the two bugs cancelled out, and the other two cases failed.
+
+Fixes: the build script sets `core.autocrlf=false` for its Git commands, and the case-002 patch was regenerated (now +3 in `auth.py`, +2 -2 in `main.py`). A new test asserts for every case that `change.diff` has the same line counts as a fresh diff of `before/` against `after/`. Compared with bundles built before the fix, ignoring line endings, the only file that changed in any bundle is case-002's `change.diff`. 100 tests pass.
+
+### 2026-12-16, design input for 2.3
+
+The owner approved the Observe / Detect architecture, the split between development and unseen cases, and the Terraform roadmap item, and set these requirements:
+
+- Independent observation scenarios start from the same application state. An earlier PATCH must not influence a later result.
+- "No behavior change detected within our coverage" is reported as that, and never as proof that nothing changed. Checked in a scratch copy: making `GET /v1/findings` return `[]` for `asset_id=ast-003` leaves all 68 product tests passing and all 45 planned probe responses byte-identical.
+- A behavior change is not classified as intended merely because the PR lacks a "no behavior changes" statement. Explore a stronger conservative classifier, without AI.
+- Decide how ambiguous intent is represented, including whether the three classifications are sufficient.
+- Rules stay general, have documented limitations, and are frozen before formal evaluation. All approaches are evaluated on unseen cases.
+- The baseline is not deliberately weakened. The question is where an agent adds value over capable conventional automation.
+
 ## Next steps
 
-1. **Owner's 2.2 checkpoint:** commit on `phase-2/answer-keys` and merge through a PR.
-2. **Milestone 2.3, after that:** the deterministic baseline (OpenAPI diff plus observed API behavior). Not started.
+1. **Owner:** merge the line-ending fix through a PR and complete the walkthrough exercises.
+2. **Milestone 2.3a, after that:** Observe. Not started.
+3. **Milestone 2.3b:** Detect.
 
 ## Open questions
+
+- [ ] Before 2.3b: proposed change to the classification schema. Add `needs_clarification` for a behavior change whose intent is neither supported nor contradicted, and rename `no_drift` to `no_change_detected`. Would need a development case that exercises the new value. Awaiting the owner's view.
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
 - [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.

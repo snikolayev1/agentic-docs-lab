@@ -37,6 +37,10 @@ WORK_DIR = ROOT / "work"
 # lives under one of these paths.
 VISIBLE = ["docs", "openapi", "pytest.ini", "scripts", "src", "tests"]
 
+# Git for Windows converts line endings to CRLF by default. A bundle must not
+# depend on the Git settings of the machine that builds it.
+GIT = ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+
 
 class CaseError(Exception):
     pass
@@ -48,7 +52,7 @@ def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
 
 def export_commit(commit: str, destination: Path) -> None:
     """Write the visible files, as they were at `commit`, into `destination`."""
-    result = run(["git", "archive", "--format=tar", commit, "--", *VISIBLE], cwd=ROOT)
+    result = run([*GIT, "archive", "--format=tar", commit, "--", *VISIBLE], cwd=ROOT)
     if result.returncode != 0:
         raise CaseError(f"could not read commit {commit}:\n{result.stderr.decode()}")
     destination.mkdir()
@@ -110,7 +114,7 @@ def build(case_id: str, destination: Path) -> dict[str, str]:
         export_commit(commit, bundle / "before")
         export_commit(commit, bundle / "after")
 
-        result = run(["git", "apply", str(patch)], cwd=bundle / "after")
+        result = run([*GIT, "apply", str(patch)], cwd=bundle / "after")
         if result.returncode != 0:
             raise CaseError(f"the patch does not apply to {commit}:\n{result.stderr.decode()}")
 
