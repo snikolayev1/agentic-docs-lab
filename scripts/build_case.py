@@ -78,7 +78,10 @@ def run_tests(tree: Path, scratch: Path) -> list[dict[str, str]]:
                 record["outcome"] = outcome
                 # The `message` attribute can be truncated. The full text is
                 # in the body of the element.
-                record["message"] = element.text or element.get("message", "")
+                message = element.text or element.get("message", "")
+                # Tracebacks contain memory addresses, which differ on every
+                # run. Without this, a case would not build the same way twice.
+                record["message"] = re.sub(r" at 0x[0-9A-Fa-f]+", " at 0x...", message)
                 break
         records.append(record)
     report.unlink()

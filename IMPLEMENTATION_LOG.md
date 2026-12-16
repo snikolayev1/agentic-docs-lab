@@ -11,7 +11,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 awaiting owner checkpoint) |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 done, 2.2 awaiting owner checkpoint) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
@@ -170,10 +170,29 @@ Found:
 
 - pytest truncates the `message` attribute of a failure in JUnit XML. The first version of the bundle was missing the line stating what the API actually returned, with all tests passing. Noticed by reading the output. The script now takes the full element text, and a test asserts it.
 
+### 2026-12-16, Milestone 2.2: schema, cases and answer keys
+
+2.1 was committed as `1069c9b` and opened as PR #2. At the start of 2.2 the PR was still open, so 2.2 is on `phase-2/answer-keys`, branched from `1069c9b`.
+
+The owner's manual review of case-001 found six affected locations across three files. Checking for more, against the before and after apps, found two debatable ones (`findings.md:50` and `roles-and-permissions.md:17`). They are in the answer key as optional.
+
+The owner's rule for a diff that changes behavior while the PR description says it does not: flag a potential authorization regression and the discrepancy, identify the affected docs, and request confirmation before recommending any docs change.
+
+- `scripts/drift_schema.py`: report and answer key models, with three classifications (`intended_change`, `potential_regression`, `no_drift`) and a citation check.
+- `evals/SCORING.md`: scoring rules, written before any detector exists.
+- Added case-002 and case-003. Both PR descriptions say "No behavior changes." For case-003 that was verified: 45 requests across every endpoint and token return the same status codes and bodies as the original.
+- The answer key for case-002 was written by the owner, before any other key for it existed. Classification, question and all four locations are as they wrote them. On verification, one line reference was off by one, and citations to `test-results.json` were added next to the cited test definitions, since a definition shows what was expected and only the run shows what happened.
+- Confirmed directly on the case-002 code: a SecurityReader PATCH returns 200 and the new status is persisted. The failing tests assert status codes and messages, and none of them reads the finding back after a reader's write.
+- A test checks that every citation in every answer key resolves in the built bundle. 97 tests in total, about 36 seconds.
+
+Found:
+
+- case-002 did not build identically twice: pytest tracebacks contain memory addresses, which ended up in `test-results.json`. The determinism test from 2.1 only built case-001, whose failure has no traceback. The test now covers all three cases (it failed on case-002 before the fix) and the build script normalizes the addresses.
+
 ## Next steps
 
-1. **Owner's 2.1 checkpoint:** review the patch and predict which docs are now false, build the case, commit on `phase-2/drift-case` and merge through a PR.
-2. **Milestone 2.2, after the checkpoint:** finding schema and answer keys for the three cases. The owner writes one answer key before seeing the proposed one.
+1. **Owner's 2.2 checkpoint:** commit on `phase-2/answer-keys` and merge through a PR.
+2. **Milestone 2.3, after that:** the deterministic baseline (OpenAPI diff plus observed API behavior). Not started.
 
 ## Open questions
 
