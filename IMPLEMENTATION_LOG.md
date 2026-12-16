@@ -11,7 +11,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | Not started |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 awaiting owner checkpoint) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
@@ -32,6 +32,11 @@ The demo and the evaluated version are different claims. A working demo says not
 | 2026-12-16 | Call `.\.venv\Scripts\python.exe` directly, no venv activation | Works in Windows PowerShell 5.1 without changing the execution policy |
 | 2026-12-16 | Migrate the test client dependency from `httpx` to `httpx2`, as its own commit at the start of 1.4 | Starlette's test client has deprecated `httpx` and prefers `httpx2` when installed |
 | 2026-12-16 | The drift workflow investigates several sources: source code including authorization logic, Git diffs, test definitions, actual test results, the OpenAPI document and the docs | Owner's conclusion from the 1.4 experiment: a privilege escalation left the OpenAPI document valid, in sync and unchanged |
+| 2026-12-16 | The deterministic baseline gets the OpenAPI diff plus observed API behavior (status codes per endpoint and token, before and after) | Owner's choice: the comparison should be against automation that is actually trying, not an artificially weak baseline |
+| 2026-12-16 | The Git diff is a separate input file in every case bundle. Answer keys and this log are never in a bundle | The agent should be able to reason from the change itself without being able to read the answers |
+| 2026-12-16 | Findings distinguish an intended product change (docs need updating) from a potential regression (product may be wrong) | A privilege escalation must be flagged for review. Rewriting the docs to describe insecure behavior would be the wrong fix |
+| 2026-12-16 | All compared methods get the same case inputs and are scored by the same criteria. Derived inputs, such as behavior observations, go into the shared bundle | Otherwise a difference in results could come from a difference in information |
+| 2026-12-16 | Results record where deterministic automation performs well, as well as where it falls short | The conclusion may be that some of this work does not need a model |
 
 ### Citation validity vs. evidence support
 
@@ -151,13 +156,28 @@ The owner completed the 1.5 checkpoint in `f14534f`, including fixing the seeded
 - With the owner's approval, created `snikolayev1/agentic-docs-lab` as a private repository, confirmed its visibility before pushing, and pushed `main`. GitHub's `main` matched local `f14534f`.
 - From here, changes go through branches and pull requests.
 
+### 2026-12-16, Milestone 2.1: reproducible drift case
+
+The owner approved the Phase 2 plan with the refinements recorded under Decisions, and merged the Phase 1 closeout as PR #1.
+
+- A case is stored in `evals/cases/<id>/` as a base commit, a patch and a PR description.
+- `scripts/build_case.py <id>` builds the bundle in `work/<id>/` (gitignored): `pr.md`, `change.diff`, `before/`, `after/` and `test-results.json`. Files are taken from the base commit through an allowlist, so new files in the repository are hidden by default.
+- The build refuses to continue if tests do not pass before the change. Test results come from running the suite on the changed tree.
+- case-001 builds with 68 tests passing before the change and 67 passing, 1 failing after. Two builds are byte-identical.
+- 80 tests in total, about 6 seconds.
+
+Found:
+
+- pytest truncates the `message` attribute of a failure in JUnit XML. The first version of the bundle was missing the line stating what the API actually returned, with all tests passing. Noticed by reading the output. The script now takes the full element text, and a test asserts it.
+
 ## Next steps
 
-Phase 2 (drift cases and deterministic baseline) has not been started. An implementation plan is to be presented to the owner and approved first.
+1. **Owner's 2.1 checkpoint:** review the patch and predict which docs are now false, build the case, commit on `phase-2/drift-case` and merge through a PR.
+2. **Milestone 2.2, after the checkpoint:** finding schema and answer keys for the three cases. The owner writes one answer key before seeing the proposed one.
 
 ## Open questions
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
-- [ ] Before Phase 2: role requirements are invisible in the OpenAPI document. It is decided that the drift workflow reads more than the spec. Still open is what the *deterministic baseline* gets: other inputs (access tests, source), roles published in the spec (for example as an `x-required-roles` extension), or nothing, with this kept as a documented blind spot.
+- [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
