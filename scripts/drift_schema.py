@@ -25,6 +25,8 @@ Classification = Literal[
     "no_change_detected",
 ]
 
+Certainty = Literal["confirmed", "hypothesis"]
+
 # For these, editing the docs could turn a bug into documented behavior.
 AWAITING_A_HUMAN_DECISION = {"potential_regression", "needs_clarification"}
 
@@ -55,6 +57,10 @@ class Finding(Strict):
     locations: list[Citation] = Field(min_length=1)
     evidence: list[Citation] = Field(min_length=1)
     fix: str | None = None
+    # Confirmed: the quotes alone show the problem. Hypothesis: it rests on
+    # something the reporter could not check, named in `unverified`.
+    certainty: Certainty = "confirmed"
+    unverified: str | None = None
 
 
 class Report(Strict):
@@ -70,6 +76,14 @@ class Report(Strict):
     summary: str = Field(min_length=1)
     question: str | None = None
     findings: list[Finding] = []
+    # Quotes that support the classification itself: what the PR says, and
+    # what the product does.
+    classification_evidence: list[Citation] = []
+    # What the reporter did not examine. A report is read together with these.
+    not_examined: list[str] = []
+    # Things the docs should say but have no existing place for. Stated in
+    # words, because a location must quote a line that exists.
+    undocumented: list[str] = []
 
 
 class AnswerKey(Strict):
@@ -108,7 +122,12 @@ def citation_problem(citation: Citation, bundle: Path) -> str | None:
         return f"{citation.path} is outside the bundle"
     if not path.is_file():
         return f"{citation.path} does not exist"
-    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        return f"{citation.path} cannot be read as UTF-8 text"
+    except OSError as error:  # exists but cannot be opened or read, e.g. no permission
+        return f"{citation.path} cannot be read: {error.strerror or type(error).__name__}"
     if citation.end_line > len(lines):
         return f"{citation.path} has {len(lines)} lines, citation ends at {citation.end_line}"
     cited = "\n".join(lines[citation.start_line - 1 : citation.end_line])

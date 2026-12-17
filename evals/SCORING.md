@@ -4,7 +4,7 @@ These rules were written before any detector was built, and they apply in the sa
 
 ## Inputs
 
-Every method gets the same case bundle from `scripts/build_case.py`. If we derive a new input for one method, such as observed API behavior, it goes into the bundle for all of them.
+Every method gets the same prepared bundle from `scripts/prepare_case.py`: the case from `scripts/build_case.py`, plus the observed API behavior in `observe/` and the comparison in `comparison.json`. If we derive a new input for one method, it goes into the bundle for all of them. Answer keys and this file are never in a bundle.
 
 ## Classifications
 
