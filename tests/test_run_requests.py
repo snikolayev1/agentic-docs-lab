@@ -3,10 +3,10 @@
 The runner is started as a separate process, the way the supervisor will
 start it. These tests look only at what it writes and at its exit code.
 
-Most tests use "the shop": a made-up API written into a temporary folder,
-with one route for each behavior the runner has to handle. A few variants of
-the shop fail to load, or load the same data differently. The last section
-runs the real Skerry plan against this checkout.
+Most tests use "the shop": a made-up API from tests/shop_api.py, written into
+a temporary folder with the routes below, one for each behavior the runner
+has to handle. A few variants of the shop fail to load, or load the same data
+differently. The last section runs the real Skerry plan against this checkout.
 
 Sections: the shape of a run, each request, credentials, starting data,
 order and determinism, checks before anything runs, a version that cannot
@@ -17,7 +17,6 @@ import hashlib
 import importlib.util
 import itertools
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -29,101 +28,18 @@ from pathlib import Path
 import build_case
 import plan_requests
 import pytest
+from shop_api import (
+    ITEM, ITEMS, SECRETS, SHOP_CREDENTIALS, SHOP_SETTINGS, child_environment, code_ran, write_json,
+    write_shop,
+)
 from skerry.auth import FAKE_TOKENS
 
 ROOT = build_case.ROOT
 
 
-# The shop: a made-up API. Its source is written into a version folder.
+# The routes these tests add to the shop.
 
-SHOP_INIT = '''\
-"""A made-up API for the runner's tests."""
-
-from pathlib import Path
-
-# Lets a test prove that no code from the version folder ran.
-(Path(__file__).resolve().parents[2] / "version-code-ran.txt").write_text("yes", encoding="utf-8")
-'''
-
-SHOP_STORE = '''\
-import itertools
-import json
-from pathlib import Path
-
-from pydantic import BaseModel, Field
-
-_serials = itertools.count(1)
-
-
-class Item(BaseModel):
-    id: str
-    name: str
-    stock: int
-# EXTRA FIELDS
-
-
-_seed = json.loads((Path(__file__).parent / "data" / "seed.json").read_text(encoding="utf-8"))
-items = {record["id"]: Item(**record) for record in _seed["items"]}
-
-# Outside the configured collections: the runner neither resets nor captures it.
-visits = 0
-'''
-
-SHOP_MAIN = '''\
-import os
-
-from fastapi import FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import PlainTextResponse, RedirectResponse
-from pydantic import BaseModel
-
-from shop import store
-from shop.store import Item
-
-# BEFORE APP
-app = FastAPI(
-    title="Shop",
-    version="1.0.0",
-    description="A made-up shop. Its docs show the token shop-manager-secret, as Skerry's do.",
-)
-
-
-class StockUpdate(BaseModel):
-    stock: int
-
-
-def find(item_id: str) -> Item:
-    if item_id not in store.items:
-        raise HTTPException(status_code=404, detail="Item not found")
-    return store.items[item_id]
-
-
-@app.get("/items")
-def list_items() -> list[Item]:
-    return list(store.items.values())
-
-
-@app.get("/items/{item_id}")
-def get_item(item_id: str) -> Item:
-    return find(item_id)
-
-
-@app.patch("/items/{item_id}")
-def update_stock(item_id: str, update: StockUpdate) -> Item:
-    item = find(item_id)
-    item.stock = update.stock
-    return item
-
-
-@app.post("/items", status_code=201)
-def add_item(item: Item) -> Item:
-    store.items[item.id] = item
-    return item
-
-
-@app.delete("/items/{item_id}", status_code=204)
-def remove_item(item_id: str) -> None:
-    store.items.pop(item_id, None)
-
+ROUTES = '''
 
 @app.patch("/items/{item_id}/then-fail")
 def update_then_fail(item_id: str, update: StockUpdate) -> Item:
@@ -230,45 +146,6 @@ def exit_now():
     os._exit(7)
 '''
 
-ITEMS = [
-    {"id": "itm-1", "name": "kettle", "stock": 3},
-    {"id": "itm-2", "name": "teapot", "stock": 0},
-]
-
-ITEM = "/items/{item_id}"
-
-SHOP_SETTINGS = {
-    "source_dir": "src",
-    "app": "shop.main:app",
-    "state_module": "shop.store",
-    "state_collections": ["items"],
-    "committed_openapi": "openapi.json",
-    "allow_state_changing": [
-        "PATCH /items/{item_id}",
-        "POST /items",
-        "DELETE /items/{item_id}",
-        "PATCH /items/{item_id}/then-fail",
-        "PATCH /items/{item_id}/name-after-caller",
-    ],
-}
-
-SHOP_CREDENTIALS = {
-    "note": "TEST ONLY. Made-up values for the made-up API in these tests.",
-    "identities": {
-        "anonymous": {"headers": {}, "secrets": []},
-        "clerk": {
-            "headers": {"Authorization": "Bearer shop-clerk-secret"},
-            "secrets": ["shop-clerk-secret"],
-        },
-        "manager": {
-            "headers": {"Authorization": "Bearer shop-manager-secret"},
-            "secrets": ["shop-manager-secret"],
-        },
-    },
-}
-
-SECRETS = ["shop-clerk-secret", "shop-manager-secret"]
-
 
 # Starting the runner.
 
@@ -281,12 +158,6 @@ def runner_script() -> Path:
     if spec is None or spec.origin is None:
         return ROOT / "scripts" / "run_requests.py"
     return Path(spec.origin)
-
-
-def child_environment(hash_seed: str) -> dict:
-    # Without PYTHONPATH, nothing outside the version folder can supply its modules.
-    environment = {name: value for name, value in os.environ.items() if name.upper() != "PYTHONPATH"}
-    return environment | {"PYTHONHASHSEED": hash_seed}
 
 
 @dataclass
@@ -345,12 +216,6 @@ def start(mode: str, options: dict, cwd: Path, hash_seed: str = "0") -> Result:
     return Result(process, Path(options["output"]))
 
 
-def write_json(path: Path, value) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    return path
-
-
 def request(method, path, identity="clerk", *, template=None, endpoint=None, query=(), body=None):
     return plan_requests.Request(
         endpoint=endpoint or f"{method} {template or path}",
@@ -380,15 +245,12 @@ class Version:
         self.tree = base / name
         self.inputs = base / f"{name}-inputs"
         self.outputs = base / f"{name}-outputs"
-        package = self.tree / "src" / "shop"
-        for folder in (package / "data", self.inputs, self.outputs):
+        for folder in (self.inputs, self.outputs):
             folder.mkdir(parents=True)
-        (package / "__init__.py").write_text(SHOP_INIT, encoding="utf-8")
-        (package / "store.py").write_text(SHOP_STORE.replace("# EXTRA FIELDS\n", extra_fields), encoding="utf-8")
-        (package / "main.py").write_text(SHOP_MAIN.replace("# BEFORE APP\n", before_app), encoding="utf-8")
-        write_json(package / "data" / "seed.json", {"items": ITEMS if own_seed is None else own_seed})
-        if committed is not None:
-            (self.tree / "openapi.json").write_text(committed, encoding="utf-8")
+        write_shop(
+            self.tree, routes=ROUTES, extra_fields=extra_fields, before_app=before_app,
+            own_seed=own_seed, committed=committed,
+        )
         self.dataset = write_json(self.inputs / "dataset.json", {"items": ITEMS} if dataset is None else dataset)
         self.settings = write_json(self.inputs / "settings.json", settings or SHOP_SETTINGS)
         self.credentials = write_json(self.inputs / "credentials.json", credentials or SHOP_CREDENTIALS)
@@ -396,7 +258,7 @@ class Version:
 
     @property
     def code_ran(self) -> bool:
-        return (self.tree / "version-code-ran.txt").exists()
+        return code_ran(self.tree)
 
     def options(self, output: Path) -> dict:
         return {

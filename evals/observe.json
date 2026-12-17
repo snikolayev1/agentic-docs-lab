@@ -10,5 +10,8 @@
   "app": "skerry.main:app",
   "state_module": "skerry.store",
   "state_collections": ["assets", "findings"],
-  "committed_openapi": "openapi/openapi.json"
+  "committed_openapi": "openapi/openapi.json",
+  "dataset": "src/skerry/data/seed.json",
+  "time_limits": {"describe": 60, "run": 300},
+  "output_limits": {"stream_bytes": 1000000, "result_bytes": 100000000}
 }

@@ -88,16 +88,23 @@ def fingerprint(value) -> str:
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-# Writing records. This is the only place output is produced, so redaction and
-# the replacement of paths and addresses cannot be skipped.
+# Cleaning text before it is stored. The supervisor uses this class too.
 
 
-class Writer:
-    def __init__(self, path: Path):
-        self.file = path.open("w", encoding="utf-8", newline="\n")
-        self.secrets: list[tuple[str, str]] = []  # (secret, identity)
-        self.folder_forms: list[str] = []
-        self.stage = "checking_inputs"  # for a fault in the runner itself
+class Cleaner:
+    """Replaces secrets, known locations and memory addresses in text.
+
+    A secret becomes "[credential: <identity>]", and the identity is added to
+    the `redacted` set the caller passes in. A known location becomes its
+    placeholder, such as "<version folder>", only where it is a whole path:
+    C:/work/before is replaced in C:/work/before/src but not in
+    C:/work/before-notes. A location that is not known is left as it is.
+    """
+
+    def __init__(self):
+        self.secrets: list[tuple[str, str]] = []  # (secret, identity), longest first
+        self.forms: dict[str, str] = {}  # a written form of a location -> its placeholder
+        self.locations: list[tuple[re.Pattern, str]] = []  # longest form first
 
     def know_secrets(self, identities: dict) -> None:
         found = {
@@ -108,17 +115,33 @@ class Writer:
         # Longest first, so a secret that contains another is replaced whole.
         self.secrets = sorted(found, key=lambda pair: (-len(pair[0]), pair))
 
-    def know_folder(self, given: Path, resolved: Path) -> None:
-        forms = {str(given), given.as_posix(), str(resolved), resolved.as_posix()}
-        self.folder_forms = sorted(forms, key=len, reverse=True)
+    def know_location(self, placeholder: str, *paths: Path) -> None:
+        for path in paths:
+            if path.parent == path:
+                continue  # A root such as C:\ or / would replace every path.
+            for form in (str(path), path.as_posix()):
+                self.forms[form] = placeholder
+                # Windows writes the drive letter in either case: c:\ and C:\.
+                if len(form) > 1 and form[1] == ":":
+                    self.forms[form[0].swapcase() + form[1:]] = placeholder
+        self.locations = [
+            # Not followed by a character that would continue a file or folder name.
+            (re.compile(re.escape(form) + r"(?![\w.-])"), self.forms[form])
+            for form in sorted(self.forms, key=lambda form: (-len(form), form))
+        ]
+
+    @property
+    def longest(self) -> int:
+        """The length of the longest secret or location form."""
+        return max([len(secret) for secret, _ in self.secrets] + [len(form) for form in self.forms] + [0])
 
     def clean_text(self, text: str, redacted: set) -> str:
         for secret, identity in self.secrets:
             if secret in text:
                 text = text.replace(secret, f"[credential: {identity}]")
                 redacted.add(identity)
-        for form in self.folder_forms:
-            text = text.replace(form, "<version folder>")
+        for pattern, placeholder in self.locations:
+            text = pattern.sub(placeholder, text)
         return ADDRESS.sub("<address>", text)
 
     def clean(self, value, redacted: set):
@@ -130,9 +153,20 @@ class Writer:
             return [self.clean(item, redacted) for item in value]
         return value
 
+
+# Writing records. This is the only place output is produced, so redaction and
+# the replacement of paths and addresses cannot be skipped.
+
+
+class Writer:
+    def __init__(self, path: Path):
+        self.file = path.open("w", encoding="utf-8", newline="\n")
+        self.cleaner = Cleaner()
+        self.stage = "checking_inputs"  # for a fault in the runner itself
+
     def write(self, record: dict) -> dict:
         redacted: set = set()
-        cleaned = self.clean(record, redacted)
+        cleaned = self.cleaner.clean(record, redacted)
         if redacted:
             cleaned["redacted"] = sorted(redacted)
         self.file.write(canonical(cleaned) + "\n")
@@ -438,12 +472,12 @@ def load(options, stack: ExitStack, writer: Writer):
     settings = check_settings(read_input(options.settings, "settings"))
     credentials = read_input(options.credentials, "credentials")
     if isinstance(credentials, dict) and isinstance(credentials.get("identities"), dict):
-        writer.know_secrets(credentials["identities"])
+        writer.cleaner.know_secrets(credentials["identities"])
     identities = check_credentials(credentials)
     tree = options.tree.resolve()
     if not tree.is_dir():
         raise refuse("the version folder does not exist")
-    writer.know_folder(options.tree.absolute(), tree)
+    writer.cleaner.know_location("<version folder>", options.tree.absolute(), tree)
     requests = None
     if options.mode == "run":
         requests = check_plan(read_input(options.plan, "plan"), identities, settings["allow_state_changing"])
