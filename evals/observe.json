@@ -1,0 +1,9 @@
+{
+  "identities": ["anonymous", "invalid-token", "Viewer", "SecurityReader", "SecurityAdmin"],
+  "id_sources": {
+    "asset_id": "assets",
+    "finding_id": "findings"
+  },
+  "allow_state_changing": ["PATCH /v1/findings/{finding_id}"],
+  "max_requests": 10000
+}

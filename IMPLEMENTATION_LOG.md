@@ -247,11 +247,38 @@ Found:
 
 - A key whose question was `"   "` passed validation, because a string of spaces is truthy in Python. Found by writing the whitespace test before changing the validator.
 
+### 2026-12-17, Milestone 2.3a: approved design
+
+The owner approved: in-memory `TestClient` with one process per version, in-memory state reset before every request, all query combinations under a hard cap that fails loudly, and delivery in three PRs. They added two requirements:
+
+- Both versions start from the same canonical dataset, or differences in their initial data are detected and reported. Separate processes do not guarantee this, because a PR can modify `seed.json`.
+- State changes are captured immediately after each request and before the store is reset.
+
+A first draft of the planner was written and then parked, uncommitted, in the gitignored `work/planner-draft/`, when the owner asked for each component to be explained and understood before it is implemented. It was left unmodified.
+
+### 2026-12-17, Milestone 2.3a PR a: request planner
+
+Branch `phase-2/observe-planner`, implemented after the owner completed the walkthrough of its four responsibilities.
+
+- `scripts/plan_requests.py` plans requests from the union of two OpenAPI documents and reports coverage per endpoint: planned, partly planned or not planned, with reasons. It sends nothing. Settings are in `evals/observe.json`.
+- Methods other than GET, HEAD and OPTIONS are not planned unless the endpoint is listed in `allow_state_changing`. The only listed endpoint is the existing findings PATCH, which case-002 needs. A DELETE added by a PR is discovered and reported, and not scheduled.
+- Every planned endpoint is tried as all five identities, including ones that declare no security, because whether an endpoint is protected is what we want to observe.
+- Plans contain identity names and no tokens. The runner will resolve names to tokens.
+- For the current API: 2,125 requests, cap 10,000, checked before combinations are generated. 74 new tests, 199 in total.
+
+Found:
+
+- The parked draft passed all 30 of its own tests and still scheduled DELETE, scheduled a file upload with no body, scheduled an array body as `{}`, scheduled an endpoint whose required header it could not send, dropped HEAD without reporting it, did not encode IDs in paths and crashed on a parameter `$ref`. Found by reading it against the requirements and probing each suspicion. Each is a test now.
+- In the new code, an undeclared path parameter with a hyphen in its name crashed the plan, because the placeholder pattern was `\w+`. Found in review, reproduced with a test, then fixed.
+
 ## Next steps
 
 Planned as separate PRs:
 
-1. **Milestone 2.3a: Observe.** Requests derived from the OpenAPI documents of both versions, so a removed endpoint is still probed. State reset per scenario, checked by running scenarios in both orders. Contract changes and behavior changes recorded separately, with coverage.
+1. **Milestone 2.3a: Observe.**
+   - PR a, planner: implemented, uncommitted, awaiting the owner's review.
+   - PR b, runner: executes the plan against each version, with the two requirements above, the order-independence check and its negative control.
+   - PR c, comparer: contract and behavior differences reported separately, coverage, the A/A and known-answer controls, and integration into the case bundle.
 2. **Milestone 2.3b: Detect.** The conservative classifier and location rules, with product, contract (spec sync) and docs test failures treated as different evidence. Limitations documented.
 
 ## Open questions
