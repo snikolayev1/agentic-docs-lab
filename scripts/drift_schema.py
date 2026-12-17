@@ -122,7 +122,12 @@ def citation_problem(citation: Citation, bundle: Path) -> str | None:
         return f"{citation.path} is outside the bundle"
     if not path.is_file():
         return f"{citation.path} does not exist"
-    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        return f"{citation.path} cannot be read as UTF-8 text"
+    except OSError as error:  # exists but cannot be opened or read, e.g. no permission
+        return f"{citation.path} cannot be read: {error.strerror or type(error).__name__}"
     if citation.end_line > len(lines):
         return f"{citation.path} has {len(lines)} lines, citation ends at {citation.end_line}"
     cited = "\n".join(lines[citation.start_line - 1 : citation.end_line])

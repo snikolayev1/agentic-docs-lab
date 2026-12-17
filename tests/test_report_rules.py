@@ -1,13 +1,14 @@
 """The rules a report must meet before the agent's run accepts it, and the report's new fields."""
 
 import json
+from pathlib import Path
 
 import pytest
 from agent_bundle import citation, good_report, make_bundle
 from pydantic import ValidationError
 
 from bundle_tools import Bundle
-from drift_schema import Finding, Report
+from drift_schema import Citation, Finding, Report, citation_problem
 from report_rules import check_report
 
 
@@ -105,6 +106,48 @@ def test_every_citation_must_resolve(bundle):
     one_problem(bundle, outside, "classification_evidence[1]")
     missing = with_finding(locations=[citation("after/docs/none.md", 1, 1, "x")])
     one_problem(bundle, missing, "findings[0].locations[0]")
+
+
+BINARY = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\xff\xfe\x80"
+
+
+@pytest.fixture
+def with_binary(tmp_path):
+    root = make_bundle(tmp_path / "bundle")
+    (root / "after" / "docs" / "diagram.png").write_bytes(BINARY)
+    return Bundle(root)
+
+
+def test_a_binary_file_can_be_in_the_bundle(with_binary):
+    assert "after/docs/diagram.png" in with_binary.files
+
+
+def test_a_citation_of_a_binary_file_is_refused_not_a_crash(with_binary):
+    report = with_finding(evidence=[citation("after/docs/diagram.png", 1, 1, "PNG"), PRODUCT_QUOTE])
+    accepted, found = check_report(report, with_binary, comparison_of(with_binary))
+    assert accepted is None
+    assert found == ["findings[0].evidence[0]: after/docs/diagram.png cannot be read as UTF-8 text"]
+
+
+def test_citation_problem_explains_a_binary_file_and_still_resolves_text(with_binary):
+    cited = Citation(path="after/docs/diagram.png", start_line=1, end_line=1, quote="PNG")
+    assert citation_problem(cited, with_binary.root) == "after/docs/diagram.png cannot be read as UTF-8 text"
+    text = Citation(path="after/docs/items.md", start_line=5, end_line=5, quote="**Access:** any reader.")
+    assert citation_problem(text, with_binary.root) is None
+
+
+def test_a_file_that_cannot_be_opened_is_a_problem_not_a_crash(with_binary, monkeypatch):
+    def denied(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    cited = Citation(path="after/docs/items.md", start_line=5, end_line=5, quote="**Access:** any reader.")
+    assert citation_problem(cited, with_binary.root) == "after/docs/items.md cannot be read: Permission denied"
+
+
+def test_valid_text_citations_still_pass_beside_a_binary_file(with_binary):
+    accepted, found = check_report(good_report(), with_binary, comparison_of(with_binary))
+    assert found == [] and accepted is not None
 
 
 def test_a_location_must_quote_the_docs_after_the_change(bundle):

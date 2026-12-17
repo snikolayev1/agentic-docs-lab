@@ -901,6 +901,56 @@ Each run's record, trace, report and score are in `work/runs/<case>-run1/`. That
 
 **Limits of this result:** one run for each case, on development cases whose answer keys I had read. It shows that the workflow functions end to end. It is not an accuracy measurement. Repeated trials and unseen cases remain in Phase 4.
 
+### 2026-12-18, two fixes from the owner's review of PR #11
+
+The owner committed the agent as `bb07208` and opened PR #11. The review found two issues. Both are fixed in the working tree on `phase-3/agent`, and nothing is committed.
+
+**1. `prepare_case.py --output` could delete any existing folder.** `build_case.build()` deletes its destination before copying the new bundle in, and `--output` was passed to it unchecked.
+- `prepare()` now checks the destination before anything runs, in `checked_destination()`.
+- Refused always, even with `--replace`:
+  - a link or junction
+  - the drive
+  - the project, the home folder, or any folder holding either of them
+  - anything inside the project except a folder under `work/`, and `work/` itself
+  - an existing file
+- **Stricter than asked.** Inside the project, only folders under `work/` are allowed, rather than a list of protected source folders. Everything else in the project is tracked material, Git or the environment.
+- **An existing folder** is refused unless `--replace` is given, with one exception: the default `work/<case>` is replaced as before. That is also how `run_cases.py` calls `prepare()`.
+- **A refusal happens before the build starts**, so the folder is not touched.
+- **`build_case.build()` is unchanged.** Its own command line writes only to `work/<case>`.
+
+**2. Citing a binary file crashed the report check.**
+- `citation_problem()` now returns "PATH cannot be read as UTF-8 text" for a file that is not UTF-8, and "PATH cannot be read: REASON" for a file that exists but cannot be read, such as one without permission.
+- Only `UnicodeDecodeError` and `OSError` are caught, so programming errors still surface.
+- The check is unchanged for text files.
+- The fix also covers `score_report.py`, which uses the same function.
+
+**Tests, written first.**
+- The new tests failed before the fixes: 22 failed and 6 errored. The errors came from the real-case fixture, which now uses `replace=True`.
+- The fixtures:
+  - The destination tests replace the build and both subprocess steps with a stand-in that refuses to delete anything outside pytest's temporary folder. So a broken check fails a test instead of deleting a real folder.
+  - The real case-002 preparation now runs into an existing custom folder with `replace=True`, so a real build is checked replacing a folder.
+- The destination cases covered:
+  - an existing folder refused without `--replace`, with its contents byte for byte unchanged
+  - `--replace` from the command line
+  - a new folder
+  - the default folder, from `main` and as `run_cases.py` calls it
+  - 15 dangerous destinations with `--replace`
+  - a relative spelling of the project
+  - a junction
+  - a home folder that does not hold the project
+  - another drive
+  - an existing file
+- The binary cases covered:
+  - a binary file in the bundle
+  - `check_report` refusing a citation of it, and returning instead of raising
+  - `citation_problem` on it, and on a valid text citation
+  - a file that cannot be opened
+  - a valid report beside the binary file
+
+**Broken copies.** 14 broken copies of the two fixes are all caught, and unchanged copies pass. The home and drive checks are redundant on this machine, where the home folder and the drive both hold the project. They are caught only because of the tests for a home folder elsewhere and for another drive.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 658 passed and 1 skipped, in 4 min 42 s. The skipped test is the real-link test, because this machine does not allow creating links. A one-line docstring example changed after that run, and its module's tests were run again: 80 passed, 1 skipped (the same test).
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR.

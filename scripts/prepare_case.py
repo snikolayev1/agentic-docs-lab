@@ -1,7 +1,12 @@
 """Prepare one case for the agent: build its bundle, observe both versions, compare them.
 
     python scripts/prepare_case.py case-002
-    python scripts/prepare_case.py case-002 --output work/case-002
+    python scripts/prepare_case.py case-002 --output ../bundles/case-002 [--replace]
+
+The default work/<case> is replaced each time, as before. Another folder that
+already exists is replaced only with --replace. The drive, the project, the
+home folder, the folders holding them, and anything in the project outside
+work/ are refused, with or without --replace.
 
 No model is involved. This runs the deterministic half of the workflow:
 
@@ -38,9 +43,37 @@ def step(command: list, name: str, accepted: tuple[int, ...]) -> None:
         raise PrepareError(f"{name} exited with {result.returncode}: {last[:500]}")
 
 
-def prepare(case_id: str, destination: Path) -> dict:
-    """Build, observe and compare `case_id` into `destination`, replacing what is there."""
-    destination = Path(destination)
+def checked_destination(case_id: str, given: Path, replace: bool) -> Path:
+    """The destination, resolved, if preparing may write there. The build deletes an existing one.
+
+    Refused always: a link or junction, the drive, the project, the home folder or any folder
+    holding them, and anything in the project outside work/, or work/ itself. An existing
+    folder other than the default work/<case> is replaced only with `replace`.
+    """
+    if given.is_symlink() or given.is_junction():
+        raise PrepareError(f"{given} is a link or junction: refused. Give the folder itself")
+    target = given.resolve()
+    work = build_case.WORK_DIR.resolve()
+    home = Path.home().resolve()
+    if target == Path(target.anchor) or target in (ROOT, *ROOT.parents) or target in (home, *home.parents):
+        raise PrepareError(f"{given} is the drive, the project, the home folder or a folder holding them: refused")
+    if target.is_relative_to(ROOT) and not (target.is_relative_to(work) and target != work):
+        raise PrepareError(f"{given} is in the project but not in a folder under work/: refused")
+    if target.exists():
+        if not target.is_dir():
+            raise PrepareError(f"{given} is a file, not a folder: refused")
+        if target != work / case_id and not replace:
+            raise PrepareError(f"{given} already exists and was left as it is. Give a new folder, "
+                               "or add --replace to replace it")
+    return target
+
+
+def prepare(case_id: str, destination: Path, replace: bool = False) -> dict:
+    """Build, observe and compare `case_id` into `destination`.
+
+    The default destination, work/<case>, is replaced. Any other existing folder only with `replace`.
+    """
+    destination = checked_destination(case_id, Path(destination), replace)
     try:
         tests = build_case.build(case_id, destination)
     except build_case.CaseError as error:
@@ -64,11 +97,13 @@ def prepare(case_id: str, destination: Path) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Build, observe and compare one case.")
     parser.add_argument("case", help="a case ID such as case-002")
-    parser.add_argument("--output", help="the bundle folder. Default: work/<case>")
+    parser.add_argument("--output", help="the bundle folder. Default: work/<case>, which is replaced if it exists")
+    parser.add_argument("--replace", action="store_true",
+                        help="replace an existing --output folder. Without it, an existing folder is refused")
     args = parser.parse_args(argv)
     destination = Path(args.output) if args.output else build_case.WORK_DIR / args.case
     try:
-        summary = prepare(args.case, destination)
+        summary = prepare(args.case, destination, replace=args.replace)
     except PrepareError as error:
         print(json.dumps({"type": "failed", "case": args.case, "reason": str(error)}))
         return 1

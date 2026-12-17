@@ -5,22 +5,172 @@ Slow: it builds case-002, runs the supervisor and the comparer, about a minute.
 
 import json
 import re
+import shutil
+from pathlib import Path
 
 import build_case
 import pytest
-from agent_bundle import diff_shown
+from agent_bundle import diff_shown, write
 
 import bundle_tools
 import prepare_case
 from bundle_tools import Bundle
 from drift_schema import Citation, citation_problem
 
+ROOT = prepare_case.ROOT
+
 
 @pytest.fixture(scope="module")
 def prepared(tmp_path_factory):
+    # An existing custom folder, replaced with replace=True, so the real build replaces it.
     destination = tmp_path_factory.mktemp("prepared") / "case-002"
-    summary = prepare_case.prepare("case-002", destination)
+    write(destination / "stale.txt", "from an earlier preparation\n")
+    summary = prepare_case.prepare("case-002", destination, replace=True)
     return destination, summary
+
+
+def test_replace_swaps_an_existing_custom_folder_for_the_new_bundle(prepared):
+    root, _ = prepared
+    assert not (root / "stale.txt").exists()
+    assert (root / "pr.md").is_file() and (root / "comparison.json").is_file()
+
+
+# --- Which destinations may be written, and replaced (no build runs) ---------------------------
+
+
+@pytest.fixture
+def fake_build(monkeypatch, tmp_path_factory):
+    """Stand-ins for the build and the two subprocess steps. They delete only under pytest's temp folder."""
+    built = []
+    safe = tmp_path_factory.getbasetemp().resolve()
+
+    def build(case_id, destination):
+        destination = Path(destination)
+        if not destination.resolve().is_relative_to(safe):
+            pytest.fail(f"the build was reached for {destination}")
+        built.append(destination.resolve())
+        if destination.exists():
+            shutil.rmtree(destination)  # as the real build does
+        write(destination / "comparison.json", json.dumps({
+            "investigation": {"status": "complete"}, "behavior": {"result": "differences_found"},
+            "specification": {"before_vs_after": {"result": "no_differences_found"}}}))
+        return {"before": "1 passed", "after": "1 passed"}
+
+    monkeypatch.setattr(prepare_case.build_case, "build", build)
+    monkeypatch.setattr(prepare_case, "step", lambda *args, **kwargs: None)
+    return built
+
+
+def snapshot(folder: Path) -> dict:
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def test_an_existing_custom_folder_is_refused_without_replace_and_left_as_it_was(tmp_path, fake_build, capsys):
+    destination = tmp_path / "mine"
+    write(destination / "notes.md", "my own notes\n")
+    write(destination / "sub" / "data.json", "{}\n")
+    before = snapshot(destination)
+    code = prepare_case.main(["case-002", "--output", str(destination)])
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 1 and printed["type"] == "failed" and "--replace" in printed["reason"]
+    assert snapshot(destination) == before
+    assert fake_build == []
+
+
+def test_replace_allows_an_existing_custom_folder(tmp_path, fake_build, capsys):
+    destination = tmp_path / "mine"
+    write(destination / "old.txt", "old\n")
+    assert prepare_case.main(["case-002", "--output", str(destination), "--replace"]) == 0
+    assert json.loads(capsys.readouterr().out)["type"] == "prepared"
+    assert fake_build == [destination.resolve()]
+    assert not (destination / "old.txt").exists()
+
+
+def test_a_new_custom_folder_needs_no_replace(tmp_path, fake_build):
+    prepare_case.prepare("case-002", tmp_path / "new")
+    assert fake_build == [(tmp_path / "new").resolve()]
+
+
+def test_the_default_folder_is_replaced_as_before(tmp_path, fake_build, monkeypatch, capsys):
+    monkeypatch.setattr(prepare_case.build_case, "WORK_DIR", tmp_path / "work")
+    write(tmp_path / "work" / "case-002" / "old.txt", "old\n")
+    assert prepare_case.main(["case-002"]) == 0
+    assert fake_build == [(tmp_path / "work" / "case-002").resolve()]
+    assert not (tmp_path / "work" / "case-002" / "old.txt").exists()
+    capsys.readouterr()
+    prepare_case.prepare("case-002", tmp_path / "work" / "case-002")  # run_cases.py calls it this way
+    assert len(fake_build) == 2
+
+
+DANGEROUS = {
+    "the project": ROOT,
+    "the folder above the project": ROOT.parent,
+    "the drive": Path(ROOT.anchor),
+    "the home folder": Path.home(),
+    "the source": ROOT / "src",
+    "the scripts": ROOT / "scripts",
+    "the tests": ROOT / "tests",
+    "the cases and answer keys": ROOT / "evals",
+    "one case": ROOT / "evals" / "cases" / "case-002",
+    "the docs": ROOT / "docs",
+    "git": ROOT / ".git",
+    "the environment": ROOT / ".venv",
+    "all of work": ROOT / "work",
+    "a new folder in the source": ROOT / "scripts" / "new-bundle",
+    "a file": ROOT / "pytest.ini",
+}
+
+
+@pytest.mark.parametrize("destination", DANGEROUS.values(), ids=DANGEROUS.keys())
+def test_a_dangerous_destination_is_refused_even_with_replace(destination, fake_build):
+    existed = destination.exists()
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", destination, replace=True)
+    assert fake_build == []
+    assert destination.exists() == existed
+
+
+def test_a_home_folder_that_does_not_hold_the_project_is_refused_too(tmp_path, fake_build, monkeypatch):
+    home = tmp_path / "home"
+    write(home / "keep.md", "keep\n")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", home, replace=True)
+    assert fake_build == [] and (home / "keep.md").exists()
+
+
+def test_another_drive_is_refused(fake_build):
+    if not ROOT.drive:
+        pytest.skip("drive letters are a Windows matter")
+    other = next(letter for letter in "ZYXW" if f"{letter}:" != ROOT.drive.upper())
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", Path(f"{other}:/"), replace=True)
+    assert fake_build == []
+
+
+def test_an_existing_file_outside_the_project_is_refused_even_with_replace(tmp_path, fake_build):
+    write(tmp_path / "bundle.txt", "not a folder\n")
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", tmp_path / "bundle.txt", replace=True)
+    assert fake_build == [] and (tmp_path / "bundle.txt").read_text(encoding="utf-8") == "not a folder\n"
+
+
+def test_a_relative_spelling_of_the_project_is_refused(fake_build, monkeypatch):
+    monkeypatch.chdir(ROOT / "scripts")
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", Path(".."), replace=True)
+    assert fake_build == []
+
+
+def test_a_junction_is_refused_and_what_it_points_at_is_left_alone(tmp_path, fake_build):
+    winapi = pytest.importorskip("_winapi")
+    target = tmp_path / "target"
+    write(target / "keep.md", "keep\n")
+    winapi.CreateJunction(str(target), str(tmp_path / "link"))
+    with pytest.raises(prepare_case.PrepareError, match="refused"):
+        prepare_case.prepare("case-002", tmp_path / "link", replace=True)
+    assert fake_build == []
+    assert (target / "keep.md").read_text(encoding="utf-8") == "keep\n"
 
 
 def test_preparing_a_case_adds_the_investigation_and_the_comparison(prepared):
