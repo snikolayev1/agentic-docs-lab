@@ -162,15 +162,43 @@ def test_a_relative_spelling_of_the_project_is_refused(fake_build, monkeypatch):
     assert fake_build == []
 
 
-def test_a_junction_is_refused_and_what_it_points_at_is_left_alone(tmp_path, fake_build):
+@pytest.fixture
+def junction(tmp_path):
+    """tmp/link is a junction to tmp/elsewhere/target, a folder that holds files of its own."""
     winapi = pytest.importorskip("_winapi")
-    target = tmp_path / "target"
+    target = tmp_path / "elsewhere" / "target"
     write(target / "keep.md", "keep\n")
+    write(target / "data" / "keep.json", "{}\n")
     winapi.CreateJunction(str(target), str(tmp_path / "link"))
-    with pytest.raises(prepare_case.PrepareError, match="refused"):
-        prepare_case.prepare("case-002", tmp_path / "link", replace=True)
+    return tmp_path / "link", target
+
+
+THROUGH_A_JUNCTION = {
+    "the junction itself": [],
+    "an existing folder inside it": ["data"],
+    "a new folder inside it": ["new"],
+    "a new folder two levels inside it": ["data", "deeper", "new"],
+}
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["without --replace", "with --replace"])
+@pytest.mark.parametrize("below", THROUGH_A_JUNCTION.values(), ids=THROUGH_A_JUNCTION.keys())
+def test_a_destination_through_a_junction_is_refused_and_its_target_left_alone(junction, fake_build, below, replace):
+    link, target = junction
+    before = snapshot(target)
+    with pytest.raises(prepare_case.PrepareError, match="link or junction: refused"):
+        prepare_case.prepare("case-002", link.joinpath(*below), replace=replace)
     assert fake_build == []
-    assert (target / "keep.md").read_text(encoding="utf-8") == "keep\n"
+    assert snapshot(target) == before
+    assert not (target / "new").exists()
+
+
+def test_dot_dot_after_a_junction_is_read_as_text_as_windows_does(junction, fake_build):
+    # "link/../new" means the folder "new" beside the junction, not beside its target.
+    link, target = junction
+    prepare_case.prepare("case-002", link / ".." / "new")
+    assert fake_build == [(link.parent / "new").resolve()]
+    assert not (target.parent / "new").exists()
 
 
 def test_preparing_a_case_adds_the_investigation_and_the_comparison(prepared):

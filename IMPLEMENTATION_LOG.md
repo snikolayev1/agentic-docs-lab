@@ -951,6 +951,39 @@ The owner committed the agent as `bb07208` and opened PR #11. The review found t
 
 **Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 658 passed and 1 skipped, in 4 min 42 s. The skipped test is the real-link test, because this machine does not allow creating links. A one-line docstring example changed after that run, and its module's tests were run again: 80 passed, 1 skipped (the same test).
 
+### 2026-12-18, a junction above the destination
+
+The owner committed the review fixes as `3c3b2ce`. A further review found that `checked_destination()` checked only the destination itself for a link or junction, not the folders above it.
+
+**The bypass was real, and a test showed it before the fix.**
+- The setup: `tmp/link` is a junction to `tmp/elsewhere/target`.
+- The attack: the destination `tmp/link/data` is an ordinary folder, but `resolve()` turns it into `tmp/elsewhere/target/data`. That passed every check. With `--replace`, the stand-in build then deleted the junction target's `data` folder.
+- What the new tests showed against the old code:
+  - 5 of the 6 cases through a junction were not refused.
+  - The sixth, an existing folder without `--replace`, was refused only because it already existed.
+  - Only the destination that is itself a junction was refused as a junction.
+- Inside the project, the resolved path still had to meet the rules, so a junction to `src/` would have been refused. A junction to a folder outside the project was the opening.
+
+**The fix.**
+- Every existing part of the path is now checked for a link or junction before anything else: the destination and every folder above it. Any one of them refuses the destination, with or without `--replace`.
+- The path is spelled out with `os.path.abspath`, which applies `..` to the text. Windows does the same: `link/../new` means the folder `new` beside the junction, and never passes through it. A test confirms this for the real `resolve()`, both before and after the fix.
+- Legitimate destinations are unchanged. All earlier tests pass without changes.
+
+**Tests, written first.**
+- Through a junction: the junction itself, an existing folder inside it, a new folder inside it, and a new folder two levels inside it. Each case runs both with and without `--replace`. Each checks that the junction target's files are byte for byte unchanged and that nothing was created in it.
+- `link/../new`: accepted, at the folder beside the junction.
+- Before the fix: 6 failed and 3 passed. The three that passed were the two junction-itself cases and `link/../new`.
+
+**Broken copies.** 17 broken copies of the destination check are all caught, and an unchanged copy passes. Six of them are new:
+- the junction check dropped
+- only the last part checked, which is the old behavior
+- only one level up checked
+- the resolved path checked instead of the given one
+- `..` kept in the path, which refuses the legitimate `link/../new`
+- the check switched off
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 666 passed and 1 skipped (the real-link test), in 4 min 17 s. A docstring was rewrapped after that run started, and `tests\test_prepare_case.py` was run again: 38 passed.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR.

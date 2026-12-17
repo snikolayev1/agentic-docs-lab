@@ -4,9 +4,10 @@
     python scripts/prepare_case.py case-002 --output ../bundles/case-002 [--replace]
 
 The default work/<case> is replaced each time, as before. Another folder that
-already exists is replaced only with --replace. The drive, the project, the
-home folder, the folders holding them, and anything in the project outside
-work/ are refused, with or without --replace.
+already exists is replaced only with --replace. A path through a link or
+junction, the drive, the project, the home folder, the folders holding them,
+and anything in the project outside work/ are refused, with or without
+--replace.
 
 No model is involved. This runs the deterministic half of the workflow:
 
@@ -20,6 +21,7 @@ path. They are not copied into the bundle, which holds nothing from evals/.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,12 +48,17 @@ def step(command: list, name: str, accepted: tuple[int, ...]) -> None:
 def checked_destination(case_id: str, given: Path, replace: bool) -> Path:
     """The destination, resolved, if preparing may write there. The build deletes an existing one.
 
-    Refused always: a link or junction, the drive, the project, the home folder or any folder
-    holding them, and anything in the project outside work/, or work/ itself. An existing
-    folder other than the default work/<case> is replaced only with `replace`.
+    Refused always: a path through a link or junction at any level, the drive, the project,
+    the home folder or any folder holding them, and anything in the project outside work/,
+    or work/ itself. An existing folder other than the default work/<case> is replaced only
+    with `replace`.
     """
-    if given.is_symlink() or given.is_junction():
-        raise PrepareError(f"{given} is a link or junction: refused. Give the folder itself")
+    # Every existing part of the path, the destination and the folders above it. abspath applies ".."
+    # to the text, as Windows does, so these are the folders the path really passes through.
+    spelled = Path(os.path.abspath(given))
+    for part in (spelled, *spelled.parents):
+        if part.is_symlink() or part.is_junction():
+            raise PrepareError(f"{given} passes through a link or junction: refused. Give the real folder")
     target = given.resolve()
     work = build_case.WORK_DIR.resolve()
     home = Path.home().resolve()
