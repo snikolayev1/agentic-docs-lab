@@ -12,6 +12,11 @@ It answers four questions, in the four sections below:
     3. As whom?               Every identity in evals/observe.json. A plan contains
                               identity names and never tokens.
     4. What could we not do?  Anything we cannot plan is reported with a reason.
+
+OpenAPI is much larger than what this planner reads. It works from a short list
+of keywords it understands and reports every other keyword it meets by name.
+"planned" therefore means that nothing declared for an endpoint was beyond the
+planner. It never means that every valid input will be tried.
 """
 
 import argparse
@@ -29,6 +34,35 @@ CONFIG_PATH = Path(__file__).resolve().parents[1] / "evals" / "observe.json"
 HTTP_METHODS = {"get", "head", "options", "post", "put", "patch", "delete", "trace"}
 READ_ONLY_METHODS = {"GET", "HEAD", "OPTIONS"}
 
+# An allowlist of what the planner understands. Any other keyword it meets is
+# reported by name, so a keyword it has never heard of becomes a visible gap in
+# the coverage report and not a silent one. Keys that start with "x-" are
+# extensions, which tools are free to ignore.
+ANNOTATIONS = {
+    "title", "summary", "description", "default", "example", "examples", "deprecated",
+    "externalDocs",
+}
+VALUE_KEYWORDS = ANNOTATIONS | {"type", "enum", "nullable"}
+OBJECT_KEYWORDS = VALUE_KEYWORDS | {"properties", "required", "additionalProperties"}
+PARAMETER_KEYWORDS = ANNOTATIONS | {"name", "in", "required", "schema"}
+ENDPOINT_KEYWORDS = ANNOTATIONS | {
+    "operationId", "tags", "responses", "security", "parameters", "requestBody",
+}
+# The two objects between an endpoint and the schema of its JSON body.
+REQUEST_BODY_KEYWORDS = ANNOTATIONS | {"required", "content"}
+MEDIA_TYPE_KEYWORDS = ANNOTATIONS | {"schema"}
+PATH_KEYWORDS = ANNOTATIONS | HTTP_METHODS | {"$ref", "parameters"}
+# The top-level properties of an OpenAPI 3.1 document, except `servers`. Only
+# `paths`, `webhooks` and the schemas in `components` are read. The others do
+# not change which requests can be planned. `servers` is left off on purpose:
+# a server URL can put a prefix in front of every path, and the planner plans
+# the paths as they are written. A Swagger 2.0 `basePath` or an OpenAPI 3.2
+# `$self` is not on this list either, so all three are reported.
+DOCUMENT_KEYWORDS = {
+    "openapi", "info", "jsonSchemaDialect", "paths", "webhooks", "components",
+    "security", "tags", "externalDocs",
+}
+
 UNKNOWN_ID = "does-not-exist"
 INVALID_VALUE = "not-an-allowed-value"
 MALFORMED_JSON = "{"
@@ -43,6 +77,10 @@ class PlanError(Exception):
 
 class CannotPlan(Exception):
     """One endpoint cannot be planned. The message is the reason, for the report."""
+
+
+class TooManyRequests(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -80,16 +118,39 @@ class Plan:
     identities: list[str]
     endpoints: list[EndpointCoverage]
     requests: list[Request]
+    # Things in a document that never became an endpoint, so they have no row
+    # in `endpoints` to carry a reason.
+    not_examined: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
             "identities": self.identities,
             "coverage": [asdict(e) | {"status": e.status} for e in self.endpoints],
+            "not_examined": self.not_examined,
             "requests": [{"id": r.id} | asdict(r) for r in self.requests],
         }
 
 
+def uninterpreted(thing: dict, understood: set[str]) -> list[str]:
+    """The keys of `thing` that the planner does not understand."""
+    return sorted(key for key in thing if key not in understood and not key.startswith("x-"))
+
+
+def not_interpreted(label: str, keys: list[str]) -> list[str]:
+    return [f"{label} uses '{key}', which the planner does not interpret" for key in keys]
+
+
 # 1. What can we call?
+
+
+def paths_of(document: dict) -> dict:
+    """The paths of a document. Every path starts with "/".
+
+    OpenAPI allows extensions under `paths` too, and an extension can hold an
+    object that looks exactly like a path. Any other key is reported by
+    find_unexamined.
+    """
+    return {path: item for path, item in document.get("paths", {}).items() if path.startswith("/")}
 
 
 def find_endpoints(before: dict, after: dict) -> list[str]:
@@ -97,12 +158,41 @@ def find_endpoints(before: dict, after: dict) -> list[str]:
 
     # Both documents, or we would never call an endpoint that the change removed.
     for document in [before, after]:
-        for path, methods in document["paths"].items():
+        for path, methods in paths_of(document).items():
             for method in methods:
                 if method in HTTP_METHODS:
                     endpoints.add(method.upper() + " " + path)
 
     return sorted(endpoints)
+
+
+def find_unexamined(before: dict, after: dict) -> list[str]:
+    """Things in either document that can never become an endpoint in the plan."""
+    found: dict[str, list[str]] = {}
+    for version, document in [("before", before), ("after", after)]:
+        messages = not_interpreted(
+            "the top level of the document", uninterpreted(document, DOCUMENT_KEYWORDS)
+        )
+        paths = paths_of(document)
+        messages += not_interpreted(
+            "the paths object", uninterpreted(document.get("paths", {}), set(paths))
+        )
+        for path, item in paths.items():
+            if "$ref" in item:
+                messages.append(
+                    f"{path} is defined by reference ({item['$ref']}), "
+                    "so its endpoints were not discovered"
+                )
+            messages += not_interpreted(path, uninterpreted(item, PATH_KEYWORDS))
+        for name in document.get("webhooks", {}):
+            messages.append(
+                f"webhook '{name}' is a request the API sends to someone else, and is not tested"
+            )
+        for message in messages:
+            found.setdefault(message, []).append(version)
+    return [
+        f"{message} (in {' and '.join(versions)})" for message, versions in sorted(found.items())
+    ]
 
 
 # 2. With which values?
@@ -120,8 +210,39 @@ class Choice:
         return [ABSENT, *self.values] if self.optional else self.values
 
 
-def resolve(schema: dict, document: dict, visited: tuple = ()) -> list[dict]:
-    """The concrete schemas behind `schema`, following $ref and anyOf."""
+def leaves(
+    schema, document: dict, understood: set[str], unknown: set[str], visited: tuple = ()
+) -> list[dict]:
+    """The concrete schemas behind `schema`, following $ref and anyOf.
+
+    Everything met on the way that the planner does not understand is added to
+    `unknown`, worded so that it can follow the name of a parameter or field:
+    "uses 'pattern', which the planner does not interpret".
+    """
+    if schema is True:
+        schema = {}  # In JSON Schema, `true` means "anything".
+    if not isinstance(schema, dict):
+        raise CannotPlan(
+            f"a schema is written as {json.dumps(schema)}, which the planner does not interpret"
+        )
+
+    combiners = [keyword for keyword in ("$ref", "anyOf") if keyword in schema]
+    if not combiners:
+        unknown.update(
+            f"uses '{key}', which the planner does not interpret"
+            for key in uninterpreted(schema, understood)
+        )
+        return [schema]
+
+    # Next to $ref or anyOf, only descriptive keywords are understood. Any
+    # other keyword, even one the planner reads elsewhere such as `enum`, would
+    # narrow the schema in a way the planner does not work out.
+    next_to = " and ".join(f"'{keyword}'" for keyword in combiners)
+    unknown.update(
+        f"uses '{key}' next to {next_to}, a combination the planner does not interpret"
+        for key in uninterpreted(schema, ANNOTATIONS | {"$ref", "anyOf"})
+    )
+    found = []
     if "$ref" in schema:
         reference = schema["$ref"]
         if reference in visited:
@@ -130,21 +251,67 @@ def resolve(schema: dict, document: dict, visited: tuple = ()) -> list[dict]:
         schemas = document.get("components", {}).get("schemas", {})
         if name not in schemas:
             raise CannotPlan(f"schema {reference} cannot be resolved")
-        return resolve(schemas[name], document, (*visited, reference))
-    if "anyOf" in schema:
-        return [
-            found for option in schema["anyOf"] for found in resolve(option, document, visited)
-        ]
-    return [schema]
+        found += leaves(schemas[name], document, understood, unknown, (*visited, reference))
+    for option in schema.get("anyOf", []):
+        found += leaves(option, document, understood, unknown, visited)
+    return found
 
 
-def enum_values(schema: dict, document: dict) -> list:
-    return [value for found in resolve(schema, document) for value in found.get("enum", [])]
+def types_of(schema: dict) -> list:
+    declared = schema.get("type")
+    return declared if isinstance(declared, list) else [declared]
+
+
+def accepts_null(schema: dict) -> bool:
+    return (
+        "null" in types_of(schema)
+        or schema.get("nullable") is True
+        or None in schema.get("enum", [])
+    )
+
+
+@dataclass
+class Value:
+    """What the documents say about the values of one parameter or body field."""
+
+    listed: list = field(default_factory=list)  # from enum lists
+    open: bool = False  # also accepts values that are in no list
+    null: bool = False
+    structured: bool = False  # an enum lists objects or arrays
+    unknown: set = field(default_factory=set)  # what `leaves` did not understand
+
+    def read(self, schema, document: dict) -> None:
+        for leaf in leaves(schema, document, VALUE_KEYWORDS, self.unknown):
+            for value in leaf.get("enum", []):
+                if isinstance(value, (dict, list)):
+                    self.structured = True
+                elif value is not None:
+                    self.listed.append(value)
+            self.null = self.null or accepts_null(leaf)
+            if "enum" not in leaf and types_of(leaf) != ["null"]:
+                self.open = True
+
+    def gaps(self, label: str, null_is_a_value: bool) -> list[str]:
+        gaps = [f"{label} {problem}" for problem in sorted(self.unknown)]
+        if self.structured:
+            gaps.append(f"{label} lists values that are objects or arrays, which are not tried")
+        if self.listed and self.open:
+            gaps.append(
+                f"{label} also accepts values that are not listed, and only the listed ones are tried"
+            )
+        if self.null and null_is_a_value:
+            gaps.append(f"{label} may be null, which is not tried")
+        return gaps
 
 
 def unique_sorted(values: list) -> list:
     """Each value once, in an order that does not depend on where it came from."""
     return sorted(dict.fromkeys(values), key=str)
+
+
+def url_text(value) -> str:
+    """A value as it is written in a URL: true and 2, where Python would write True."""
+    return value if isinstance(value, str) else json.dumps(value)
 
 
 def combinations(choices: dict[str, Choice], limit: int) -> list[dict]:
@@ -157,10 +324,6 @@ def combinations(choices: dict[str, Choice], limit: int) -> list[dict]:
         {name: value for name, value in zip(names, pick) if value is not ABSENT}
         for pick in picks
     ]
-
-
-class TooManyRequests(Exception):
-    pass
 
 
 def parameter_choices(
@@ -182,29 +345,36 @@ def parameter_choices(
 
     path_choices, query_choices = {}, {}
     for (location, name), versions in sorted(seen.items()):
+        label = f"{location} parameter '{name}'"
         required = len(versions) == len(definitions) and all(
             parameter.get("required", False) for parameter, _ in versions
         )
         if location not in ("path", "query"):
             if required:
-                raise CannotPlan(f"required {location} parameter '{name}' is not supported")
-            gaps.append(f"{location} parameter '{name}' is always left out: not supported")
+                raise CannotPlan(f"required {label} is not supported")
+            gaps.append(f"{label} is always left out: not supported")
             continue
 
-        enums = [v for p, d in versions for v in enum_values(p.get("schema", {}), d)]
+        value = Value()
+        for parameter, document in versions:
+            gaps += not_interpreted(label, uninterpreted(parameter, PARAMETER_KEYWORDS))
+            value.read(parameter.get("schema", {}), document)
+        # For a parameter, null means "left out", and leaving it out is tried.
+        gaps += value.gaps(label, null_is_a_value=False)
+
         known = known_values.get(name, [])
-        values = unique_sorted([*enums, *known])
+        values = unique_sorted([url_text(found) for found in [*value.listed, *known]])
         if known:
             values.append(UNKNOWN_ID)
 
         if not values:
             if location == "path" or required:
-                raise CannotPlan(f"no values for {location} parameter '{name}'")
-            gaps.append(f"{location} parameter '{name}' is always left out: no known values")
+                raise CannotPlan(f"no values for {label}")
+            gaps.append(f"{label} is always left out: no known values")
         elif location == "path":
             path_choices[name] = Choice(values)
         else:
-            query_choices[name] = Choice(values, enum=bool(enums), optional=not required)
+            query_choices[name] = Choice(values, enum=bool(value.listed), optional=not required)
 
     return path_choices, query_choices
 
@@ -213,52 +383,70 @@ def body_choices(
     definitions: list[tuple[dict, dict, dict]], gaps: list[str]
 ) -> dict[str, Choice] | None:
     """The fields of the JSON body, from both versions. None if there is no body to send."""
-    schemas = []
+    objects = []
     for operation, _, document in definitions:
         body = operation.get("requestBody")
         if body is None:
             continue
         if "$ref" in body:
             raise CannotPlan(f"the request body is defined by reference ({body['$ref']})")
+        gaps += not_interpreted(
+            "the endpoint's requestBody", uninterpreted(body, REQUEST_BODY_KEYWORDS)
+        )
 
         content = body.get("content", {})
-        problem = None
+        problem, unknown, found = None, set(), []
         if "application/json" not in content:
             problem = f"request body is {', '.join(sorted(content))}, and only application/json is supported"
         else:
-            found = [
-                schema
-                for schema in resolve(content["application/json"].get("schema", {}), document)
-                if schema.get("type") != "null"
-            ]
-            if len(found) != 1 or "properties" not in found[0]:
+            media_type = content["application/json"]
+            gaps += not_interpreted(
+                "the requestBody's application/json entry",
+                uninterpreted(media_type, MEDIA_TYPE_KEYWORDS),
+            )
+            schema = media_type.get("schema", {})
+            found = leaves(schema, document, OBJECT_KEYWORDS, unknown)
+            objects_found = [leaf for leaf in found if types_of(leaf) != ["null"]]
+            if len(objects_found) != 1 or "properties" not in objects_found[0]:
                 problem = "request body is not a JSON object with named fields"
 
         if problem is None:
-            schemas.append((found[0], document))
+            objects.append((objects_found[0], document))
+            for other in sorted(set(content) - {"application/json"}):
+                gaps.append(f"request body can also be sent as {other}, which is not tried")
+            gaps += [f"request body {problem}" for problem in sorted(unknown)]
+            if isinstance(objects_found[0].get("additionalProperties"), dict):
+                gaps.append(
+                    "request body accepts fields that are not named in the document, "
+                    "and only one such field is tried"
+                )
+            if any(accepts_null(leaf) for leaf in found):
+                gaps.append("request body may be null, which is not tried")
         elif body.get("required", False):
             raise CannotPlan(problem)
         else:
             gaps.append(f"optional body is always left out: {problem}")
 
-    if not schemas:
+    if not objects:
         return None
 
     choices = {}
-    for name in sorted({name for schema, _ in schemas for name in schema["properties"]}):
-        values = unique_sorted([
-            value
-            for schema, document in schemas
-            if name in schema["properties"]
-            for value in enum_values(schema["properties"][name], document)
-        ])
-        required = all(name in schema.get("required", []) for schema, _ in schemas)
+    for name in sorted({name for schema, _ in objects for name in schema["properties"]}):
+        label = f"body field '{name}'"
+        value = Value()
+        for schema, document in objects:
+            if name in schema["properties"]:
+                value.read(schema["properties"][name], document)
+        gaps += value.gaps(label, null_is_a_value=True)
+
+        values = unique_sorted(value.listed)
+        required = all(name in schema.get("required", []) for schema, _ in objects)
         if values:
             choices[name] = Choice(values, enum=True, optional=not required)
         elif required:
-            raise CannotPlan(f"no values for required body field '{name}'")
+            raise CannotPlan(f"no values for required {label}")
         else:
-            gaps.append(f"body field '{name}' is always left out: no known values")
+            gaps.append(f"{label} is always left out: no known values")
     return choices
 
 
@@ -289,6 +477,9 @@ def requests_without_identity(
 ) -> list[tuple[str, dict, str | None]]:
     """Every (path, query, body) to try for one endpoint."""
     template = endpoint.split(" ", 1)[1]
+    for operation, _, _ in definitions:
+        gaps += not_interpreted("the endpoint", uninterpreted(operation, ENDPOINT_KEYWORDS))
+
     path_choices, query_choices = parameter_choices(definitions, known_values, gaps)
     for name in re.findall(r"{([^}]+)}", template):
         if name not in path_choices:
@@ -342,7 +533,7 @@ def plan(
         method, template = endpoint.split(" ", 1)
         definitions, found_in = [], []
         for version, document in [("before", before), ("after", after)]:
-            path_item = document["paths"].get(template, {})
+            path_item = paths_of(document).get(template, {})
             if method.lower() in path_item:
                 definitions.append((path_item[method.lower()], path_item, document))
                 found_in.append(version)
@@ -376,7 +567,7 @@ def plan(
                 )
         coverage.requests = len(cases) * len(identities)
 
-    return Plan(list(identities), endpoints, requests)
+    return Plan(list(identities), endpoints, requests, find_unexamined(before, after))
 
 
 # Reading files and printing the result.
@@ -407,8 +598,26 @@ def summary(result: Plan) -> str:
         lines.append(f"{coverage.requests:8}  {coverage.status:14}  {coverage.endpoint}{only}")
         lines += [f"{'':28}- {reason}" for reason in coverage.not_planned]
     lines.append("")
+    if result.not_examined:
+        lines.append("Not examined:")
+        lines += [f"  - {message}" for message in result.not_examined]
+    else:
+        lines.append(
+            "Not examined: no declared servers, unknown top-level properties, "
+            "non-path keys under paths, referenced paths, unknown path keys "
+            "or webhooks were found."
+        )
+    lines.append("")
     lines.append(f"Identities: {', '.join(result.identities)}")
+    lines.append(
+        "Authorization coverage is limited to these identities. "
+        "A role that is not listed here is not tested."
+    )
     lines.append(f"{len(result.requests)} requests planned. Nothing was sent.")
+    lines.append(
+        '"planned" means the planner understood everything declared for that endpoint. '
+        "It does not mean every valid input will be tried."
+    )
     return "\n".join(lines)
 
 

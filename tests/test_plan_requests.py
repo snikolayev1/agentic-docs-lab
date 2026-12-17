@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from collections import Counter
+from importlib import resources
 
 import build_case
 import plan_requests
@@ -190,6 +191,17 @@ def test_an_id_cannot_change_which_path_is_called():
     assert "GET /things/a%2Fb%3Fadmin%3Dtrue as admin" in requests
 
 
+def test_values_in_a_url_are_written_the_way_the_document_lists_them():
+    # The document lists true and 2. Python would write the first one as True.
+    spec = document({"/f": get(
+        query("archived", {"type": "boolean", "enum": [True, False]}),
+        query("page", {"type": "integer", "enum": [2]}),
+    )})
+    result = make_plan(spec)
+    assert "GET /f?archived=true&page=2 as admin" in [request.id for request in result.requests]
+    assert all(isinstance(value, str) for request in result.requests for _, value in request.query)
+
+
 def test_a_parameter_declared_on_the_path_applies_to_its_methods():
     item = {"parameters": [path_parameter("thing_id")], "get": {}}
     spec = document({"/things/{thing_id}": item})
@@ -336,6 +348,8 @@ SELF_REFERENCE = {"$ref": "#/components/schemas/Loop"}
          "cannot be resolved"),
         ("/t", get(query("q", SELF_REFERENCE)),
          "refers to itself"),
+        ("/t", get(query("q", False)),
+         "a schema is written as false"),
         ("/t", {"get": json_body({}, content_type="multipart/form-data")},
          "only application/json is supported"),
         ("/t", {"get": json_body({"type": "array"})},
@@ -348,7 +362,7 @@ SELF_REFERENCE = {"$ref": "#/components/schemas/Loop"}
     ids=["path-without-ids", "undeclared-path-parameter", "undeclared-hyphenated-parameter",
          "required-query-without-values",
          "required-header", "required-cookie", "parameter-reference", "missing-schema",
-         "circular-schema", "file-upload", "array-body", "required-field-without-values",
+         "circular-schema", "boolean-schema", "file-upload", "array-body", "required-field-without-values",
          "body-reference"],
 )
 def test_an_endpoint_we_cannot_call_properly_is_reported_with_a_reason(path, item, reason):
@@ -384,6 +398,309 @@ def test_an_endpoint_we_can_only_partly_call_is_planned_and_the_gap_is_reported(
 def test_one_unsupported_endpoint_does_not_stop_the_others():
     spec = document({"/ok": get(), "/broken": get({"$ref": "#/components/parameters/Page"})})
     assert ids(spec) == ["GET /ok as admin"]
+
+
+# OpenAPI is larger than what the planner understands. An endpoint must not be
+# reported as planned just because the planner found some values for it.
+
+SIZES = enum("s", "l")
+
+
+def size_parameter(schema, **extra):
+    return get(query("size", schema) | extra)
+
+
+def size_body(more_content=None, **extra):
+    schema = object_with({"size": SIZES}, required=["size"]) | extra
+    body = json_body(schema)
+    body["requestBody"]["content"] |= more_content or {}
+    return {"get": body}
+
+
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        (size_parameter({"anyOf": [SIZES, {"type": "integer"}]}),
+         "query parameter 'size' also accepts values that are not listed"),
+        (size_parameter(SIZES | {"pattern": "^s"}),
+         "query parameter 'size' uses 'pattern'"),
+        (size_parameter({"$ref": "#/components/schemas/Size", "not": {"const": "l"}}),
+         "query parameter 'size' uses 'not' next to '$ref', a combination the planner does not interpret"),
+        (size_parameter(SIZES, style="pipeDelimited"),
+         "query parameter 'size' uses 'style'"),
+        (size_body(allOf=[{"required": ["reason"]}]),
+         "request body uses 'allOf'"),
+        (size_body(oneOf=[{"required": ["a"]}, {"required": ["b"]}]),
+         "request body uses 'oneOf'"),
+        (size_body(dependentRequired={"size": ["reason"]}),
+         "request body uses 'dependentRequired'"),
+        (size_body(additionalProperties={"type": "string"}),
+         "request body accepts fields that are not named"),
+        (size_body(more_content={"multipart/form-data": {}}),
+         "request body can also be sent as multipart/form-data"),
+        ({"get": json_body(object_with({"size": {"anyOf": [SIZES, {"type": "null"}]}}))},
+         "body field 'size' may be null"),
+        ({"get": json_body(object_with({"size": {"anyOf": [SIZES, {"type": "integer"}]}}))},
+         "body field 'size' also accepts values that are not listed"),
+        ({"get": {"callbacks": {"done": {}}}},
+         "the endpoint uses 'callbacks'"),
+        # The same idea as "may be null", written the OpenAPI 3.1 and 3.0 ways.
+        ({"get": json_body(object_with({"size": {"type": ["string", "null"], "enum": ["s", None]}}))},
+         "body field 'size' may be null"),
+        ({"get": json_body(object_with({"size": SIZES | {"nullable": True}}))},
+         "body field 'size' may be null"),
+        ({"get": json_body({"anyOf": [object_with({"size": SIZES}), {"type": "null"}]})},
+         "request body may be null"),
+        # The planner does read `enum`. What it does not work out is how an
+        # enum written next to anyOf narrows the options inside the anyOf.
+        (size_parameter({"anyOf": [SIZES], "enum": ["s"]}),
+         "query parameter 'size' uses 'enum' next to 'anyOf', a combination the planner does not interpret"),
+        (size_parameter({"enum": ["s", {"width": 1}, ["a", "b"]]}),
+         "query parameter 'size' lists values that are objects or arrays, which are not tried"),
+    ],
+    ids=["parameter-enum-or-integer", "parameter-pattern", "keyword-next-to-reference",
+         "parameter-style", "body-allOf", "body-oneOf", "body-dependentRequired",
+         "body-additional-properties", "body-second-content-type", "body-field-nullable",
+         "body-field-enum-or-integer", "callbacks", "body-field-type-list",
+         "body-field-nullable-keyword", "body-nullable", "constraint-next-to-anyOf",
+         "enum-of-objects"],
+)
+def test_a_schema_pattern_we_do_not_fully_understand_is_reported(item, reason):
+    result = make_plan(document({"/t": item}, {"Size": SIZES}))
+    [endpoint] = result.endpoints
+    assert endpoint.requests > 0
+    assert endpoint.status == "partly planned"
+    assert reason in " ".join(endpoint.not_planned)
+
+
+def test_a_known_id_does_not_hide_a_constraint_we_do_not_understand():
+    schema = {"type": "string", "format": "uuid"}
+    spec = document({"/t": get(query("thing_id", schema))})
+    result = make_plan(spec, known_values={"thing_id": ["t-1"]})
+    assert result.endpoints[0].not_planned == [
+        "query parameter 'thing_id' uses 'format', which the planner does not interpret"
+    ]
+
+
+def test_a_pattern_introduced_by_the_change_is_reported():
+    before = document({"/t": size_parameter(SIZES)})
+    after = document({"/t": size_parameter(SIZES | {"pattern": "^s"})})
+    assert make_plan(before, after).endpoints[0].status == "partly planned"
+
+
+def test_descriptions_and_vendor_extensions_are_not_gaps():
+    schema = SIZES | {"title": "Size", "description": "How big", "default": "s", "x-owner": "platform"}
+    result = make_plan(document({"/t": size_parameter(schema, description="How big")}))
+    assert result.endpoints[0].status == "planned"
+
+
+# The allowlist is general. "sparkle" is made up: no version of OpenAPI has it,
+# so no code in the planner can have been written with it in mind.
+
+
+def with_keyword(level, key):
+    """A fully planned document, with `key` added at one of the levels the planner reads."""
+    schema, field_schema = dict(SIZES), dict(SIZES)
+    size = query("size", schema)
+    body_schema = object_with({"size": field_schema}, required=["size"])
+    endpoint = {"parameters": [size]} | json_body(body_schema)
+    request_body = endpoint["requestBody"]
+    path = {"get": endpoint}
+    spec = document({"/t": path})
+    targets = {
+        "document": spec, "paths": spec["paths"], "path": path, "endpoint": endpoint,
+        "parameter": size, "parameter schema": schema, "request body object": request_body,
+        "media type": request_body["content"]["application/json"],
+        "body": body_schema, "body field": field_schema,
+    }
+    if level is not None:
+        targets[level][key] = True
+    return spec
+
+
+# Every object the planner passes through between the top of the document and
+# a value it sends. A level that is missing from this list is not tested.
+WHERE_A_KEYWORD_CAN_APPEAR = {
+    "document": "the top level of the document uses 'sparkle'",
+    "paths": "the paths object uses 'sparkle'",
+    "path": "/t uses 'sparkle'",
+    "endpoint": "the endpoint uses 'sparkle'",
+    "parameter": "query parameter 'size' uses 'sparkle'",
+    "parameter schema": "query parameter 'size' uses 'sparkle'",
+    "request body object": "the endpoint's requestBody uses 'sparkle'",
+    "media type": "the requestBody's application/json entry uses 'sparkle'",
+    "body": "request body uses 'sparkle'",
+    "body field": "body field 'size' uses 'sparkle'",
+}
+
+
+def test_the_document_used_below_is_fully_planned_without_the_keyword():
+    result = make_plan(with_keyword(None, None))
+    assert (result.endpoints[0].status, result.not_examined) == ("planned", [])
+
+
+@pytest.mark.parametrize(("level", "message"), WHERE_A_KEYWORD_CAN_APPEAR.items())
+def test_a_keyword_nobody_has_heard_of_is_reported_wherever_it_appears(level, message):
+    result = make_plan(with_keyword(level, "sparkle"))
+    reported = result.not_examined + result.endpoints[0].not_planned
+    assert len(reported) == 1, reported
+    assert f"{message}, which the planner does not interpret" in reported[0]
+
+
+@pytest.mark.parametrize("level", WHERE_A_KEYWORD_CAN_APPEAR)
+def test_an_extension_is_never_reported(level):
+    result = make_plan(with_keyword(level, "x-sparkle"))
+    assert (result.endpoints[0].status, result.not_examined) == ("planned", [])
+
+
+# Under `paths`, every path starts with "/". OpenAPI also allows extensions
+# there, and an extension can hold anything, including an object that looks
+# exactly like a path.
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"get": {}}, {"owner": "platform"}, "internal", ["a", "b"], True],
+    ids=["object-that-looks-like-a-path", "object", "text", "list", "true"],
+)
+def test_an_extension_under_paths_changes_nothing(value):
+    plain = document({"/t": get()})
+    extended = document({"/t": get(), "x-note": value})
+    assert make_plan(extended).to_dict() == make_plan(plain).to_dict()
+
+
+def test_a_key_under_paths_that_is_not_a_path_is_reported_and_not_called():
+    # Not valid OpenAPI. Guessing that it is a path would plan requests to a
+    # URL that does not exist, and both versions would answer "not found".
+    spec = document({"/t": get(), "sparkle": {"get": {}}})
+    result = make_plan(spec)
+    assert [row.endpoint for row in result.endpoints] == ["GET /t"]
+    assert result.not_examined == [
+        "the paths object uses 'sparkle', which the planner does not interpret"
+        " (in before and after)"
+    ]
+
+
+def test_a_path_whose_name_contains_x_dash_is_still_an_endpoint():
+    spec = document({"/x-ray": get()})
+    assert ids(spec) == ["GET /x-ray as admin"]
+
+
+# The top level of a document. This list is written out from the OpenAPI 3.1
+# specification and not imported from the planner, and the next test checks it
+# against the official schema.
+OPENAPI_31_TOP_LEVEL = {
+    "openapi", "info", "jsonSchemaDialect", "servers", "paths", "webhooks", "components",
+    "security", "tags", "externalDocs",
+}
+
+
+def test_the_list_above_is_the_official_one():
+    import openapi_spec_validator
+
+    schema_file = resources.files(openapi_spec_validator) / "resources/schemas/v3.1/schema.json"
+    official = json.loads(schema_file.read_text(encoding="utf-8"))
+    assert official["$id"].startswith("https://spec.openapis.org/oas/3.1/schema/")
+    assert set(official["properties"]) == OPENAPI_31_TOP_LEVEL
+
+
+# `servers` is standard too, and is reported all the same: see the two tests
+# after the next one.
+ACCEPTED_AT_THE_TOP_LEVEL = OPENAPI_31_TOP_LEVEL - {"servers"}
+
+
+@pytest.mark.parametrize("name", sorted(ACCEPTED_AT_THE_TOP_LEVEL))
+def test_a_standard_top_level_property_is_not_reported(name):
+    spec = document({"/t": get()})
+    spec.setdefault(name, {})
+    assert make_plan(spec).not_examined == []
+
+
+def test_a_server_url_is_reported_because_it_is_not_applied():
+    # A server URL such as /api/v2 goes in front of every path in the document.
+    # The planner plans the paths as they are written, so the report says so.
+    spec = document({"/t": get()}) | {"servers": [{"url": "/api/v2"}]}
+    result = make_plan(spec)
+    assert [request.path for request in result.requests] == ["/t"]
+    assert result.not_examined == [
+        "the top level of the document uses 'servers', which the planner does not interpret"
+        " (in before and after)"
+    ]
+
+
+def test_a_server_added_by_the_change_says_so():
+    before = document({"/t": get()})
+    after = before | {"servers": [{"url": "/api/v2"}]}
+    assert make_plan(before, after).not_examined == [
+        "the top level of the document uses 'servers', which the planner does not interpret"
+        " (in after)"
+    ]
+
+
+def test_a_swagger_2_document_is_not_mistaken_for_openapi_3():
+    # In Swagger 2.0, basePath is put in front of every path, so every request
+    # we planned from this document would go to the wrong URL.
+    spec = {"swagger": "2.0", "basePath": "/api", "paths": {"/t": get()}}
+    reported = " ".join(make_plan(spec).not_examined)
+    assert "the top level of the document uses 'swagger'" in reported
+    assert "the top level of the document uses 'basePath'" in reported
+
+
+def test_the_summary_says_what_was_looked_for_when_nothing_was_found():
+    text = plan_requests.summary(make_plan(document({"/t": get()})))
+    assert (
+        "Not examined: no declared servers, unknown top-level properties, "
+        "non-path keys under paths," in text
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        (document({"/t": get()}) | {"sparkle": True},
+         "the top level of the document uses 'sparkle', which the planner does not interpret"),
+        (document({"/t": {"$ref": "#/components/pathItems/Thing"}}),
+         "/t is defined by reference (#/components/pathItems/Thing), so its endpoints were not discovered"),
+        (document({"/t": {"get": {}, "additionalOperations": {"PURGE": {}}}}),
+         "/t uses 'additionalOperations', which the planner does not interpret"),
+        (document({"/t": get()}) | {"webhooks": {"findingCreated": {"post": {}}}},
+         "webhook 'findingCreated' is a request the API sends to someone else, and is not tested"),
+        ({"openapi": "3.1.0", "webhooks": {"findingCreated": {"post": {}}}},
+         "webhook 'findingCreated' is a request the API sends to someone else, and is not tested"),
+    ],
+    ids=["unknown-top-level-property", "path-reference", "unknown-operations", "webhook",
+         "document-without-paths"],
+)
+def test_things_that_never_become_an_endpoint_are_reported(spec, message):
+    assert make_plan(spec).not_examined == [f"{message} (in before and after)"]
+
+
+def test_something_unexaminable_added_by_the_change_says_so():
+    before = document({"/t": get()})
+    after = before | {"webhooks": {"findingCreated": {"post": {}}}}
+    [message] = make_plan(before, after).not_examined
+    assert message.endswith("(in after)")
+
+
+def test_what_was_not_examined_is_in_the_saved_plan_and_the_summary():
+    result = make_plan(document({"/t": {"$ref": "#/components/pathItems/Thing"}}))
+    assert result.to_dict()["not_examined"] == result.not_examined
+    assert "Not examined:" in plan_requests.summary(result)
+    assert "/t is defined by reference" in plan_requests.summary(result)
+
+
+def test_the_summary_explains_what_planned_does_not_mean():
+    text = plan_requests.summary(make_plan(document({"/t": get()})))
+    assert "It does not mean every valid input will be tried." in text
+
+
+def test_the_summary_says_authorization_coverage_is_limited_to_the_listed_identities():
+    # Roles are not in an OpenAPI document, so the planner cannot discover one
+    # that is missing from the configuration. The report has to say so.
+    result = make_plan(document({"/t": get()}), identities=["Viewer", "SecurityAdmin"])
+    text = plan_requests.summary(result)
+    assert "Identities: Viewer, SecurityAdmin" in text
+    assert "Authorization coverage is limited to these identities." in text
 
 
 # Properties of the whole plan.
@@ -433,8 +750,9 @@ def test_skerry_request_counts(skerry_plan):
     }
 
 
-def test_skerry_is_fully_planned(skerry_plan):
+def test_skerry_has_no_known_gaps(skerry_plan):
     assert {e.endpoint: e.status for e in skerry_plan.endpoints if e.status != "planned"} == {}
+    assert skerry_plan.not_examined == []
 
 
 def test_skerry_request_ids_are_unique(skerry_plan):
