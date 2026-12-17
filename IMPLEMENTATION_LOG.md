@@ -11,8 +11,8 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner merged in PR #8, supervisor implemented and verified but not yet committed, minimal comparer next. 2.3b and 2.4 moved after the Phase 3 demo) |
-| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started. Owner's target: Sunday 2026-12-20, with a basic automated check against the known cases |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner merged in PR #8, supervisor merged in PR #9, comparer implemented and verified on branch `phase-2/observe-comparer` but not yet committed. 2.3b and 2.4 moved after the Phase 3 demo) |
+| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started. Owner's target: Sunday 2026-12-20 in the afternoon, with a basic automated check against the known cases |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
@@ -685,18 +685,140 @@ Known limitations, recorded and not fixed:
 - An error in the command-line arguments exits with 2 and argparse's message, without a `failed` record. The same as the runner.
 - Two checks are defense in depth and cannot be reached without another fault: that every run reports the same dataset fingerprint as the shared copy, and that the exit code agrees with the stage of a `failed` record.
 
+### 2026-12-17, supervisor merged; comparer design proposed
+
+The owner merged the supervisor as PR #9. Checked with Git: `main` and `origin/main` are at `a6e2ff4` ("Merge pull request #9"), with `17499ba` before it, and the working tree was clean.
+
+The owner asked for one consolidated comparer design, built from the merged code and the case answer keys rather than earlier descriptions, with no implementation before approval. The proposal is in `design/comparer.md`. It sits outside `docs/` because `docs/` is Skerry's product documentation, which the bundle copies and the agent will search.
+
+To ground the design, all four cases were built and investigated with the merged supervisor, into `work/case-00N/observe/` (gitignored). Every investigation was `complete`, with exit code 0. Counted in throwaway scripts in the session scratchpad, comparing planned runs only:
+
+| Case | Requests that differ | Groups | Generated OpenAPI before against after | Committed against generated |
+|---|---|---|---|---|
+| case-001 | 323 of 2,125 | 4, all Viewer reading findings: 200 → 403 (300 and 20), 422 → 403 (2), 404 → 403 (1) | two 403 responses added | matches in both versions |
+| case-002 | 176 | 5: SecurityReader updates 403 → 200 with a state change (60) and without one (20), 403 → 404 (4), 403 → 422 (4). Viewer updates 403 → 403 with a different error text (88) | identical | matches in both versions |
+| case-003 | 0 | none | identical | matches in both versions |
+| case-004 | the same as case-001 | the same | the same | the same |
+
+Found:
+
+- case-001 and case-004 have identical patches and differ only in `pr.md`. Their investigation folders are byte-identical. A correct comparer must give them byte-identical comparisons: intent can only come from the PR.
+- Skerry's OpenAPI `security` is the same `HTTPBearer` entry on every protected endpoint. Roles are not in the document. case-002's escalation is invisible in the specification and visible only in behavior.
+- In case-002, Viewer's status counts for updates are identical before and after (403: 88, 422: 1), yet 88 requests differ: the error text now names two roles. That is the third required finding in the answer key. Comparing status codes alone would miss it.
+
+Not implemented: the comparer, its tests and any change to `scripts/` or `tests/`. Ten decisions are put to the owner at the end of the design document, each with a recommended default.
+
+**Checkpoint.**
+
+- **Git:** branch `phase-2/observe-comparer`, from `main` at `a6e2ff4`, local only. Uncommitted: this log (modified) and `design/comparer.md` (new). Nothing is staged, committed or pushed.
+- **Done:** the supervisor (PR #9, merged). The four real investigations above.
+- **Proposed, not approved:** the comparer design.
+- **Approved, not built:** the agent and the basic automated check, in outline only.
+
+### 2026-12-17, comparer approved and implemented
+
+The owner approved the design with every recommended default, including the access table and `affects`. They answered the check question: case-001 and case-004 must give identical comparisons because their patches and behavior are identical, and intent is for the agent to investigate.
+
+The owner added four requirements. How each is met:
+
+- **Traceability.** Every group lists every request with its line in both run files, and shows the first three in full.
+- **Missing or malformed evidence is never "no change".**
+  - Damaged evidence is refused, and nothing is written.
+  - A status other than `complete` gives `not_compared` with a reason.
+  - A plan with no requests gives `not_compared`.
+- **Coverage limits travel with the result.**
+  - `behavior.tested` sits beside the behavior result. It holds the identities, the authorization statement, the coverage of each endpoint and the state scope.
+  - `scope` holds the planner's `not_examined` and the comparer's own limits.
+- **Answer keys kept apart.**
+  - The comparer reads only the investigation folder.
+  - A test builds case-002, investigates it, compares it, and checks two things. No file in the bundle is an answer key or the scoring rules. Neither the comparison nor the bundle's text files hold any sentence of the answer key.
+
+The owner also changed the working method for the deadline. Implementation, verification and review now happen in one iteration, with no check questions. The owner is stopped only for a significant architectural or security issue. This is recorded in memory.
+
+**Built.**
+- `scripts/compare_runs.py`: standard library only.
+- `tests/test_compare_runs.py`: 92 tests.
+- `design/comparer.md`: marked approved, with the output shape as built.
+
+No other script changed.
+
+**Tests first.**
+- 90 tests were written before the comparer. All 90 failed, every one because the script did not exist. One read the output before checking the exit code, so it failed with `FileNotFoundError`. That check was added.
+- All 90 passed on the comparer's first run.
+- The real outputs were then read, to confirm that the assertions describe what happened.
+
+**The four known cases**, investigated with the merged supervisor and compared by hand:
+
+| Case | Behavior | Specification, before against after | Committed against generated | Size |
+|---|---|---|---|---|
+| case-001 | 323 of 2,125 differ, in 4 groups, all Viewer reading findings: 200 → 403 (300 and 20), 422 → 403 (2), 404 → 403 (1) | 2 differences: a 403 response added to both endpoints that read findings | matches, both versions | 93 KB |
+| case-002 | 176 differ, in 5 groups: SecurityReader updates 403 → 200 with a status change (60) and without one (20), 403 → 404 (4), 403 → 422 (4); Viewer updates 403 → 403 with a new error text (88) | none | matches, both | 67 KB |
+| case-003 | none, in 2,125 requests | none | matches, both | 14 KB |
+| case-004 | byte-identical to case-001 | | | |
+
+Other checks on those comparisons:
+- Each exited with code 0.
+- None contains a token or a local path. The same search finds a token in the credentials file, so the search works.
+- The 300-request group has 44 distinct response bodies before and 1 after. That count tells the agent that every one of those requests now gets the same error.
+
+**Broken copies.**
+- 53 copies of the comparer were each broken in one way. 49 were caught at once.
+- The 4 that survived each showed a gap in the tests:
+  - Requests sorted by ID instead of plan order: in the test data the two orders were the same.
+  - The `failed` record check removed: the record was still refused, by the check for an unexpected record type.
+  - `affects` taken only from the after document: no test removed an endpoint that a shared change reaches.
+  - Python's `==` used to compare the documents: no specification test changed `1` to `true`.
+- Two tests were added and two changed. On the final 92 tests all 53 copies are caught, and an unchanged copy passes.
+
+**Full suite.** 502 passed before those test changes. On the final code: 504 passed (412 before this branch, plus 92), in about 3 minutes.
+
+**Found, not fixed** (outside this PR, recorded for later):
+
+- The runner's `openapi.equal` and the supervisor's order check compare JSON with Python's `==`, which treats `1` and `true` as equal, and `1` and `1.0`.
+  - A committed document that differs from the generated one only in such a value would be reported as matching. The comparer does not use the runner's flag and would still list the difference.
+  - Two orders whose results differ only in such a value would be reported as agreeing.
+  - Low impact for Skerry. Fixing it means comparing canonical JSON text in both places.
+
+**Limitations.**
+- Only the planned order is compared.
+- Specification differences are located and sorted, not interpreted. Skerry's roles are not in its OpenAPI document, so a role change shows only in behavior.
+- A parameter list whose entries are references is compared as a whole value.
+- Inside `components`, only the standard maps are compared entry by entry.
+- The comparer holds no credentials. It relies on the supervisor's redaction and secret scan.
+- A Skerry comparison is up to 93 KB. The agent milestone decides whether the model sees all of it or a compact rendering, with tools to look up the rest.
+
+**Checkpoint.**
+- **Git:** branch `phase-2/observe-comparer`, from `main` at `a6e2ff4`, local only. Nothing is staged, committed or pushed.
+  - Modified: this log.
+  - New: `scripts/compare_runs.py`, `tests/test_compare_runs.py` and `design/comparer.md`.
+  - The commit message and PR description are in the gitignored `work/`, without attribution lines.
+- **Implemented and tested:** the comparer.
+- **Not committed:** the comparer. The owner reviews, commits, pushes and merges.
+- **Approved, not built:** the agent and the basic automated check, in outline only.
+
+**Commands for the owner** (Windows PowerShell 5.1, from the project folder):
+
+```powershell
+git status --short
+git add scripts/compare_runs.py tests/test_compare_runs.py design/comparer.md IMPLEMENTATION_LOG.md
+git diff --cached --stat
+git commit -F work/commit-message.txt
+git push -u origin phase-2/observe-comparer
+gh pr create --base main --head phase-2/observe-comparer --title "Add the comparer: what differs between before and after, and what was not examined" --body-file work/pr-body.md
+```
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. No step starts before the one before it is done.
 
-Done: the runner (PR #8, merged and verified on `main`), the supervisor interface (approved with four clarifications), the supervisor's tests (seen failing) and the supervisor itself (verified, see above).
+Done: the runner (PR #8) and the supervisor (PR #9), both merged and verified on `main`. The comparer, implemented and verified on branch `phase-2/observe-comparer` (section above), not committed.
 
-1. **Supervisor PR** (branch `phase-2/observe-supervisor`). Implemented and verified. Not committed. The owner reviews, commits, pushes, opens the PR and merges.
+1. **Comparer PR.** The owner reviews, commits, pushes, opens the PR and merges. The commands are in the section above.
 2. **Verify the merged state on `main`**: the merge commit, a clean working tree, the full suite.
-3. **Comparer interface**, presented for the owner's approval. Not before the supervisor is merged. Its input is an investigation folder. To decide with the owner: what it does with each status other than `complete`. It never claims more than the investigation covered.
-4. **Comparer PR, minimal.** Observations compared by request ID. Specification differences itemized, including security requirements and server definitions. The three statements kept apart: behavior in the tested scope, specification differences, and what was not examined. The result goes into the case bundle.
-5. **The agent (Phase 3).** Our own Python tool loop on the Claude API. It investigates the source code and the documentation with narrowly scoped tools, using the evidence from the pipeline, and produces evidence-backed recommendations: report only, with a readable trace. This is what the infrastructure above is for.
-6. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
+3. **The agent (Phase 3).** It is the goal the infrastructure above exists for. It is our own Python tool loop on the Claude API. It takes the comparison, inspects the source code, searches the docs, finds docs that may be outdated or missing, explains why, cites evidence, and produces a structured report (`drift_schema.Report`). The report is the only output, and the run leaves a readable trace. Its design is presented for approval first. Its tools reach only the case bundle (`pr.md`, `change.diff`, `before/`, `after/`, `test-results.json`, `observe/`, `comparison.json`), which holds no answer keys or scoring material.
+4. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
+
+Target: Sunday 2026-12-20 in the afternoon, a working end-to-end workflow. The owner's priority is the whole workflow working over polishing any one component. The comparer is the last infrastructure component before the agent.
 
 After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and deployment to Azure, kept possible now through portability, with no Azure dependency yet.
 
@@ -706,5 +828,6 @@ After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) 
 - [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.
 - [ ] Before Phase 5, and before any patch we did not write: everything that executes code from a case needs a real sandbox (no secrets, no network, restricted file access, resource limits). Today that is the test runs in `build_case.py`, and the runner, which the supervisor starts eight times for each investigation. Until then all of them are for patches we authored, on a machine we control. The supervisor's allowlisted environment, time and output limits and temporary working folder narrow what a run can do. They are not a sandbox.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
-- [ ] For the comparer design: how a result states its scope and what it left unexamined, so that `no_change_detected` can never be read as "nothing changed". For example a required list of what was not examined on every result, or no `no_change_detected` at all while that list is not empty.
+- [x] For the comparer design: how a result states its scope and what it left unexamined, so that `no_change_detected` can never be read as "nothing changed". Settled by the approved design: every comparison carries the tested scope and what was not examined, and no field means "unchanged". The agent's rule for `no_change_detected` is still to be confirmed in its design.
+- [ ] Python's `==` treats `1`, `1.0` and `true` as equal. The runner's `openapi.equal` and the supervisor's order check use it. Low impact for Skerry. The fix is to compare canonical JSON text, as the comparer does.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
