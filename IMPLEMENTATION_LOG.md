@@ -11,7 +11,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3) |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PR #6, runner next) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
@@ -52,6 +52,8 @@ Out of scope: modules, remote state, multiple environments, deployment pipelines
 | 2026-12-16 | Findings distinguish an intended product change (docs need updating) from a potential regression (product may be wrong) | A privilege escalation must be flagged for review. Rewriting the docs to describe insecure behavior would be the wrong fix |
 | 2026-12-16 | All compared methods get the same case inputs and are scored by the same criteria. Derived inputs, such as behavior observations, go into the shared bundle | Otherwise a difference in results could come from a difference in information |
 | 2026-12-16 | Results record where deterministic automation performs well, as well as where it falls short | The conclusion may be that some of this work does not need a model |
+| 2026-12-17 | A tool works from an allowlist of what it understands and reports everything else by name | A report that is silent about its gaps reads as complete coverage |
+| 2026-12-17 | A comparison keeps three statements apart: no behavioral differences observed in the tested scope, no relevant specification differences detected, and what was not examined. It never claims that nothing changed for something it did not investigate | Owner's decision. Identical responses cannot show, for example, a server URL that changed |
 
 ### Citation validity vs. evidence support
 
@@ -271,19 +273,162 @@ Found:
 - The parked draft passed all 30 of its own tests and still scheduled DELETE, scheduled a file upload with no body, scheduled an array body as `{}`, scheduled an endpoint whose required header it could not send, dropped HEAD without reporting it, did not encode IDs in paths and crashed on a parameter `$ref`. Found by reading it against the requirements and probing each suspicion. Each is a test now.
 - In the new code, an undeclared path parameter with a hyphen in its name crashed the plan, because the placeholder pattern was `\w+`. Found in review, reproduced with a test, then fixed.
 
+### 2026-12-17, planner coverage gaps
+
+The planner was merged as PR #6. The owner then required that unsupported OpenAPI schema patterns appear in the coverage report, so that the report never implies that every valid OpenAPI document can be fully planned. Branch `phase-2/planner-coverage-gaps`.
+
+Checked against the merged planner with eight patterns it does not understand. Six were reported as `planned` with no gaps: an enum combined with an open type, `allOf`, a nullable body field, `dependentRequired`, a second content type and `callbacks`. Two were not mentioned at all: a path defined by `$ref`, and `webhooks`. The planner reported a gap only when it found no values. When it found some, it said `planned`.
+
+- The planner now works from an allowlist of keywords it understands and reports every other keyword by name, for schemas, parameters, endpoints and paths. A keyword added to OpenAPI after the planner was written is reported without a code change. The review rounds below extended this to the top level of the document, to `paths` and to request bodies.
+- New `not_examined` list in the plan and the summary, for things that never become an endpoint row: referenced paths, unknown path keys and webhooks. The review rounds added declared servers, unknown top-level properties and keys under `paths` that are not paths.
+- The summary states what `planned` means: the planner understood everything declared for the endpoint. It does not mean every valid input will be tried.
+- Deliberately still `planned`: a free-text ID parameter filled from the dataset. Flagging it would mark every endpoint of every API as partly planned, and the status would carry no information.
+- The summary states that authorization coverage is limited to the configured identities, and that a role not listed is not tested. Roles are not in an OpenAPI document, so the planner cannot discover one. Added at the owner's request. The comparer's coverage report must carry the same statement.
+- The Skerry plan is unchanged: the same 2,125 requests as on `main`, compared with a saved baseline, with every endpoint still `planned`. 73 new tests, 272 in total, after the review rounds below.
+
+Judgment calls in this change, put to the owner in review:
+
+- A body whose schema does not mention unnamed fields accepts them, by the JSON Schema default. That is reported as a gap only when the document declares a schema for such fields. One unnamed field is always tried.
+- `security` and `responses` are on the allowlist although the planner does not read them. `security` is ignored on purpose. `responses` matters to the comparer, not to planning.
+
+The owner approved all three (free-text IDs stay `planned`, the treatment of unnamed body fields, and the two allowlist entries), with one requirement for the comparer: a change to OpenAPI security requirements must not disappear from the investigation. The planner does not interpret them, so the specification comparison has to capture any change that could affect authentication requirements.
+
+Found:
+
+- A schema written as `false` crashed the merged planner with a `TypeError`.
+- An enum whose values are objects or arrays, which is valid, stopped the whole planner with a `TypeError`. Found by probing the finished diff before review. Such values are now skipped and reported.
+- A boolean in a query string was written as `True`, where the document lists `true`. Values that go into a URL are now converted to text the way JSON writes them.
+
+Found in the review of the tests, with the owner. All 229 tests passed while each of these was true:
+
+- The main claim, that a keyword the planner has never heard of is reported, had no direct test. Every test used a real OpenAPI keyword. There is now a test with a made-up keyword at each of the seven levels the planner reads, and one asserting that an `x-` extension is reported at none of them.
+- The top level of the document was not under the allowlist. A made-up top-level property was ignored. It is now listed under `Not examined`. The allowlist is the ten top-level properties of OpenAPI 3.1 (`servers` was taken off it in a later round, below), and a test checks that list against the official 3.1 schema shipped with the pinned `openapi-spec-validator`. As a result a Swagger 2.0 `basePath`, which changes every URL, and an OpenAPI 3.2 `$self` are reported.
+- A message said the planner does not interpret `enum`, which it does. The case was `enum` written next to `anyOf`. The message now names the combination.
+
+Tests that passed as soon as they were written were checked by breaking the planner in a scratch copy: with the allowlist switched off, the seven made-up keyword tests fail. With `x-` no longer exempt, the seven extension tests fail. With `servers` left off the top-level list, exactly that one test of ten fails. With `title` left off the annotations, the test for descriptive keywords fails.
+
+- Five tests were written after the implementation and so were never seen failing. Running them against the planner from `main` first reported five passes: the override path was written with backslashes, which pytest's option parsing removes, so the tests had run against the new code. With forward slashes all five fail against the old planner. A check that cannot fail is not evidence.
+
+Limitations added by this review: `jsonSchemaDialect` is accepted whatever its value, although a non-default dialect could change what a schema means. The `openapi` version number is not checked. A document for a newer version is handled only through the keywords it uses.
+
+Limitations that remain: the planner assumes a well-formed OpenAPI document and does not validate it. It reports what it does not understand, and does not try to understand more. It does not read `security`, on purpose, since every endpoint is tried as every identity.
+
+### 2026-12-17, runner design: owner's decisions
+
+The owner approved the direction of the six runner decisions, with adjustments, and then the revised design (A to D below). The runner's interface still needs their approval before implementation.
+
+1. The planner is fed the OpenAPI document each version generates at run time. That document is also compared with the committed one, and discrepancies are reported.
+2. Credentials are kept completely separate from plans, observations and model inputs. Synthetic tokens may be committed if clearly labelled test-only. A missing credential stops execution. It never skips an identity silently.
+3. Both versions use identical starting data. Differences in their own seed data are reported.
+4. An HTTP 500 response, an application exception, a process crash and a timeout are distinguished. The response and the state changes are captured before the reset.
+5. The shuffled order is reproducible, and results are compared consistently.
+6. The lack of isolation is a prototype limitation for a controlled environment. It is not a security sandbox and must not be represented as safe for arbitrary or untrusted PRs. Proper sandboxing is required before its use is expanded.
+
+Decisions on the revised design, all approved by the owner:
+
+- A. After a crash or timeout, the affected version's run stops and is reported as incomplete. The other version may still run for diagnostic purposes, but the overall comparison remains incomplete.
+- B. Two PRs: the runner, then the supervisor. The runner establishes a clear interface for the supervisor to use.
+- C. The runner keeps both generated specifications and records whether each matches its committed specification. The comparer produces the itemized differences.
+- D. The planner summary states that authorization coverage is limited to configured identities. Implemented in the coverage gaps change above.
+
+Checked while revising the design, in throwaway scripts:
+
+- To a client, a deliberate 500 and an unhandled exception are both a 500. In process, with `raise_server_exceptions` left on, the unhandled one reaches the caller as the exception itself, so the two can be told apart. In the demonstration the failing handler had already changed stored data before it failed.
+- A child process that exits or is killed on a time limit leaves behind whatever it had already written, so a line written before each request identifies the request in flight.
+
+Found:
+
+- `build_case.py` already executes code from a case: it runs each tree's test suite, with the full environment of the calling process. The limitation in decision 6 therefore applies to merged code and not only to the runner. Added to the open questions.
+
+### 2026-12-17, approved runner and supervisor design, in detail
+
+Nothing of this is implemented. The runner works inside a process next to one version of the API. The supervisor starts those processes and watches them from outside, because a process cannot report its own crash or hang.
+
+- Flow: describe before and after (generated OpenAPI document, seed data as shipped), plan, run before, run after. The comparer follows in a later PR.
+- The runner is always our copy from the current checkout, never the copy of `scripts/` inside the tree under test. It runs with a time limit and a minimal environment. That is hygiene, not security. Every output file states `isolation: none`.
+- Credentials: a separate file, `evals/credentials.test-only.json`, maps each identity to request headers. `anonymous` is an entry with no headers and `invalid-token` an entry with a token the API never issued, so the runner knows nothing about the authentication scheme. A missing entry stops the run before the first request. Credentials never appear in plans or observations, and a test searches the outputs for each value. If a response echoes a credential, it is masked and the fact is reported. Skerry's synthetic tokens are also in its own source and docs, which are in every bundle, so they cannot be kept from a model entirely. The guarantee is that our tooling adds none.
+- Starting data: both versions load one dataset file, the before version's seed, and record its fingerprint. The comparer refuses runs whose fingerprints differ. Each version's own seed is captured and compared separately. A version that cannot load the shared dataset is reported as unable to start.
+- Each request: reset state, send, record the outcome, capture state changes, then the next reset. State is captured after a failure too.
+- Outcomes: `response` (any HTTP status, including a deliberate 500), `application_exception` (an unhandled error, recorded as type and message without a traceback, because line numbers differ between versions), `process_crash`, `timeout`, `could_not_start`, and `tool_error` (our own fault, such as a missing credential, never reported as a finding about the API). The first two are seen by the runner and the run continues. A crash or timeout is seen by the supervisor and ends that version's run as incomplete. The runner writes a line before each request so the request in flight can be named.
+- Order check on every run: as planned, reversed and shuffled. The shuffle sorts on a hash of each request's ID plus a fixed, recorded seed, so it is identical on any machine. Results are matched by request ID and compared as whole records. A test disables the reset and confirms that the check then fails. A run that fails the check must not lead to "no change detected".
+- The runner keeps both generated specifications and records whether each matches its committed file. The comparer itemizes differences, and must capture changes to security requirements and to server definitions.
+- Before the runner is written, its interface is shown to the owner: what it takes in, what it writes and how it signals each outcome.
+
+### 2026-12-17, handoff: where work stopped
+
+A snapshot, written when work paused in the middle of the review. The branch changed afterwards, as the next section records.
+
+- Phase 2, Milestone 2.3a (Observe). Merged so far: PR #5 (classifications and case-004) and PR #6 (request planner). `main` is `c13e59e`.
+- Branch `phase-2/planner-coverage-gaps`, from `c13e59e`. Uncommitted and unstaged: `IMPLEMENTATION_LOG.md`, `scripts/plan_requests.py`, `tests/test_plan_requests.py`. Nothing is committed or pushed. The owner commits, pushes and merges.
+- 258 tests pass. The Skerry plan has the same 2,125 requests as on `main`, all six endpoints `planned`, nothing unexamined.
+- The commit message and PR description for this branch are in the gitignored `work/commit-message.txt` and `work/pr-body.md`, up to date, without attribution lines because the owner removed them from the previous ones. Teaching files are in `work/learn/`. The parked first draft is in `work/planner-draft/`, untouched.
+- Review of this diff, in the agreed order: tests, then planner code, then this log. The owner reviewed the tests once and approved three improvements (made-up keyword tests, top-level allowlist, reworded message), which are implemented. Next: the owner reviews the updated tests (presented later the same day, see the next section). Then the planner code: the allowlists, `find_unexamined`, `leaves` and `Value`, and `summary`.
+
+### 2026-12-17, review of the updated tests: two places the allowlist does not reach
+
+Probed in a throwaway script before presenting the updated tests. The planner and the tests were not changed. 258 tests pass.
+
+- Found: a made-up keyword on the `requestBody` object, or on the media type object inside `content`, is not reported, and the endpoint stays `planned`. The planner reads through both levels (`required`, `content`, `schema`) without checking their other keys. The test "a keyword nobody has heard of is reported wherever it appears" covers seven levels, and these two are missing from it. A real keyword that is ignored today for this reason is `encoding` on a media type. Not fixed. Put to the owner: add both levels to that test first, then an allowlist for each.
+- Open: top-level `servers` is on the allowlist and is ignored, while `servers` on a path or on an endpoint is reported. A server URL with a path, such as `/api/v2`, goes in front of every path. That is the effect of the Swagger 2.0 `basePath`, which is reported. Skerry declares no `servers`. Put to the owner: report a top-level `servers` under `Not examined`, and have the comparer itemize a change to it.
+- By design, and unchanged: a keyword inside `components` that nothing refers to, and a keyword inside a response, are not reported. A keyword in a schema reached through `$ref` is reported.
+- New teaching file `work/learn/body.json` (gitignored): one endpoint with a request body, for the experiment of moving one made-up line up through five levels.
+
+The owner approved both recommendations, and asked that the scope not keep growing. Implemented test first:
+
+- The made-up keyword test now covers nine levels. The two new ones failed against the planner as it was. Two allowlists were added, for the `requestBody` object and for its `application/json` entry. `encoding` on that entry is now reported.
+- `servers` was taken off the top-level allowlist, so a declared server is listed under `Not examined` with the same wording as on a path or an endpoint. Two tests failed first: a server URL is reported and is not put in front of the paths, and a server added by the change is marked "in after". The test of standard top-level properties now covers the other nine.
+- The sentence printed when nothing was found now names declared servers too.
+- 263 tests pass, 64 of them new on this branch. The Skerry plan is the same 2,125 requests as on `main`, in the same order, with identical coverage.
+
+Decision for the comparer, from the owner: it must itemize changes to server definitions, because a change to the base URL or path affects how every endpoint is reached. The planner cannot show such a change. A server URL that differs between the versions reads "in before and after" in the plan, since only the presence of `servers` is reported.
+
+Limitation: any declared `servers` is reported, including the default `/`, which changes nothing. The planner does not read the URLs.
+
+Checked with broken scratch copies of the planner: with extensions no longer exempt, all nine extension tests fail. With either new allowlist switched off, exactly the test for that level fails. With `servers` back on the allowlist, exactly the two server tests fail. An identical copy fails three tests and errors on five, because it looks for `evals/observe.json` next to itself. Those eight appear in every run and are not counted.
+
+- The first of these checks reported nine passes. Windows PowerShell dropped an empty argument, the script that writes the broken copy stopped, and the tests ran against the real planner. The second false pass of this kind on this branch. The script now takes the name of a mutation, and the run stops if no copy was written.
+
+Found while listing every level the planner reads, and at first not fixed, because the owner asked to bound the scope:
+
+- A key under `paths` that starts with `x-` is a valid extension in OpenAPI 3.1, and the planner treated it as a path. If it held an object with `get`, a request to `x-note` was planned. If it held text or a list, nonsense was reported letter by letter. If it held `true`, the planner stopped with a `TypeError`. FastAPI does not generate such keys, so Skerry was not affected.
+
+The owner approved fixing it, test first, with two requirements: an extension under `paths` is ignored whatever it holds, including an object, and a key that is neither a path nor an extension is still reported.
+
+- Under `paths`, only a key that starts with `/` is a path. That is the rule in the official 3.1 schema, which allows `x-` keys next to the paths and nothing else. An `x-` key is ignored. Any other key is listed under `Not examined` and is not called.
+- Nine tests failed first: an extension holding each of five kinds of value, a key that is not a path, the made-up keyword and the extension at the new level, and the summary sentence. A tenth, for a real path whose name contains `x-`, passed on arrival and fails against a copy that skips any key containing `x-`.
+- The made-up keyword test now covers ten levels: the document, `paths`, a path, an endpoint, a parameter, its schema, the `requestBody` object, its `application/json` entry, the body schema and a body field. The list was made by reading the planner, not the tests. Below those levels the planner meets names (media types, field names, schema names, webhook names), not keywords.
+- 272 tests pass, 73 of them new on this branch. The Skerry plan is the same 2,125 requests as on `main`, in the same order, with identical coverage.
+- Checked with broken scratch copies: with every key under `paths` treated as a path again, exactly the eight new tests for that level fail. The first run of this check wrote no copy, because three names arrived as one argument. This time the run stopped and said so.
+
+### 2026-12-17, what a comparison may claim: owner's decision
+
+From the owner's answer to a review question. An endpoint can read `planned` while `Not examined` lists `servers`. Identical responses from both versions do not then justify an unqualified "no change detected". A server URL can change from `/api/v1` to `/api/v2` without changing any response from the in-memory tests.
+
+The comparison must keep three statements apart:
+
+- No behavioral differences were observed in the tested scope.
+- No relevant specification differences were detected.
+- The investigation is incomplete, and these aspects were not examined.
+
+It must never claim that nothing changed when relevant parts of the specification or of the behavior were not investigated. It has to account for specification differences, behavioral observations, state changes and incomplete coverage. `no_change_detected` already means "no difference was found in what was checked". How a result states its scope and what it left unexamined is an open question for the comparer design.
+
 ## Next steps
 
-Planned as separate PRs:
+Planned as separate PRs, in this order:
 
 1. **Milestone 2.3a: Observe.**
-   - PR a, planner: implemented, uncommitted, awaiting the owner's review.
-   - PR b, runner: executes the plan against each version, with the two requirements above, the order-independence check and its negative control.
-   - PR c, comparer: contract and behavior differences reported separately, coverage, the A/A and known-answer controls, and integration into the case bundle.
+   - PR a, planner: merged as PR #6. The coverage gaps change is the PR that carries this entry.
+   - PR b, runner: design approved. Not started. First its interface is shown to the owner for approval: what it takes in, what it writes and how it signals each outcome. Then a walkthrough, then the implementation.
+     Executes the plan against one version inside its process: credentials, reset, outcome and state capture, the order-independence check and its negative control.
+   - PR b2, supervisor: starts one process per version, detects crashes, timeouts and versions that cannot start, and supplies both versions with the same starting data.
+   - PR c, comparer: contract and behavior differences reported separately, with changes to security requirements and to server definitions itemized, what was not examined stated next to any "no change" result, coverage, the A/A and known-answer controls, and integration into the case bundle.
 2. **Milestone 2.3b: Detect.** The conservative classifier and location rules, with product, contract (spec sync) and docs test failures treated as different evidence. Limitations documented.
 
 ## Open questions
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
 - [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.
+- [ ] Before Phase 5, and before any patch we did not write: everything that executes code from a case needs a real sandbox (no secrets, no network, restricted file access, resource limits). Today that is the test runs in `build_case.py`, and it will include the runner. Until then both are for patches we authored, on a machine we control.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
+- [ ] For the comparer design: how a result states its scope and what it left unexamined, so that `no_change_detected` can never be read as "nothing changed". For example a required list of what was not examined on every result, or no `no_change_detected` at all while that list is not empty.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
