@@ -59,7 +59,18 @@ def test_failure_messages_are_not_truncated(bundle):
     assert "more line" not in message
 
 
-@pytest.mark.parametrize("case_id", ["case-001", "case-002", "case-003"])
+# Case 4 is a controlled experiment: the same change as case 1, described
+# vaguely. If anything besides the description differed, we could not say that
+# the description is why the right classification is different.
+def test_case_004_differs_from_case_001_only_in_the_pr_description(tmp_path, bundle):
+    other = tmp_path / "case-004"
+    build_case.build("case-004", other)
+    first, second = snapshot(bundle), snapshot(other)
+    assert first.keys() == second.keys()
+    assert [path for path in first if first[path] != second[path]] == ["pr.md"]
+
+
+@pytest.mark.parametrize("case_id", CASE_IDS)
 def test_building_twice_gives_identical_bundles(tmp_path, case_id):
     first, second = tmp_path / "first", tmp_path / "second"
     build_case.build(case_id, first)

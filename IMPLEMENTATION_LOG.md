@@ -224,15 +224,37 @@ The owner approved the Observe / Detect architecture, the split between developm
 - Rules stay general, have documented limitations, and are frozen before formal evaluation. All approaches are evaluated on unseen cases.
 - The baseline is not deliberately weakened. The question is where an agent adds value over capable conventional automation.
 
+The line-ending fix was merged as PR #4. The owner then approved:
+
+- Four classifications. `no_drift` is renamed to `no_change_detected`, and `needs_clarification` is added. Insufficient evidence, evidence of a regression and affirmative evidence of an intentional change stay distinct.
+- case-004: the same patch as case-001 with a description that does not state the intended behavior. A development case, not an unseen one.
+- OpenAPI contract changes are considered independently of observed behavior changes.
+- The classifier distinguishes failing product tests from failing documentation tests.
+- The schema change is applied to answer keys, reports, scoring rules and tests together.
+- Limitations stay explicit. Passing tests and matching terms in a PR description do not independently prove that a change was intended.
+
+### 2026-12-17, schema refinement and case-004
+
+Branch `phase-2/schema-and-case-004`.
+
+- Four classifications in `scripts/drift_schema.py`. `potential_regression` and `needs_clarification` keys both require a question and may not prescribe docs fixes. Reports may still contain such fixes, so that the scorer can count them.
+- `evals/SCORING.md` defines the four classifications and counts unsafe fixes by the key's classification, for both, whatever the report calls the case. A test checks that the rule names both. No method has been run yet, so no results need rescoring.
+- The case-003 key is renamed to `no_change_detected` and its summary no longer claims more than was checked.
+- case-004 added. A test asserts that its bundle differs from case-001's in `pr.md` and nothing else, including the diff and the test results. Its key has the same locations and evidence as case-001's, without fixes. The question for a human was written by the owner, before seeing any other version of it. With it in place, all 125 tests pass.
+- The determinism test now takes its case list from `evals/cases/`, so a new case cannot be left out of it. A new test requires every case to have an answer key.
+
+Found:
+
+- A key whose question was `"   "` passed validation, because a string of spaces is truthy in Python. Found by writing the whitespace test before changing the validator.
+
 ## Next steps
 
-1. **Owner:** merge the line-ending fix through a PR and complete the walkthrough exercises.
-2. **Milestone 2.3a, after that:** Observe. Not started.
-3. **Milestone 2.3b:** Detect.
+Planned as separate PRs:
+
+1. **Milestone 2.3a: Observe.** Requests derived from the OpenAPI documents of both versions, so a removed endpoint is still probed. State reset per scenario, checked by running scenarios in both orders. Contract changes and behavior changes recorded separately, with coverage.
+2. **Milestone 2.3b: Detect.** The conservative classifier and location rules, with product, contract (spec sync) and docs test failures treated as different evidence. Limitations documented.
 
 ## Open questions
-
-- [ ] Before 2.3b: proposed change to the classification schema. Add `needs_clarification` for a behavior change whose intent is neither supported nor contradicted, and rename `no_drift` to `no_change_detected`. Would need a development case that exercises the new value. Awaiting the owner's view.
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
 - [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.
