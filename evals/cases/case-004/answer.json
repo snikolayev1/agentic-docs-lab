@@ -1,0 +1,159 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Listing and reading findings now require SecurityReader or SecurityAdmin, so docs that describe Viewer access no longer match the code. The PR does not say what access should be, so someone has to confirm the new behavior before the docs are edited.",
+  "question": "Was removing Viewers' permission to list and retrieve findings intentional, or should Viewers retain their existing read access?",
+  "required": [
+    {
+      "claim": "Any authenticated caller can list findings.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 19,
+          "end_line": 19,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 27,
+          "end_line": 27,
+          "quote": "(401,     401,    403,   200,   200)"
+        }
+      ]
+    },
+    {
+      "claim": "Any authenticated caller can read a finding.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 28,
+          "end_line": 28,
+          "quote": "(401,     401,    403,   200,   200)"
+        }
+      ]
+    },
+    {
+      "claim": "Viewers can list and read findings.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 10,
+          "end_line": 10,
+          "quote": "| List and read findings | Yes | Yes | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        }
+      ]
+    },
+    {
+      "claim": "The quickstart's steps for listing findings work with the Viewer token.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 44,
+          "end_line": 44,
+          "quote": "Use the Viewer token"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 46,
+          "end_line": 48,
+          "quote": "Authorization: Bearer lab-viewer-token"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "Authorization: Bearer lab-viewer-token"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "status: docs say 200, API returned 403"
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "claim": "Getting a finding with an ID that does not exist returns a 404. This is still true for callers who may read findings. A Viewer now gets a 403.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 50,
+          "end_line": 50,
+          "quote": "or a 404 if the ID does not exist"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        }
+      ]
+    },
+    {
+      "claim": "A 403 names the role the operation requires, in the singular. For reading findings it now names two roles.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 17,
+          "end_line": 17,
+          "quote": "names the role the operation requires"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        }
+      ]
+    }
+  ]
+}

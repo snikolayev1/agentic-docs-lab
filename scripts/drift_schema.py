@@ -10,14 +10,23 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Classification = Literal[
-    # The product changed the way the PR says it should. The docs need updating.
+    # Affirmative evidence of intent: the product changed, and the PR says it
+    # should change this way. The docs need updating.
     "intended_change",
-    # The product changed in a way the PR does not account for. The product
-    # may be wrong, so a human has to decide before any docs are edited.
+    # Evidence against intent: the product changed in a way the PR denies or
+    # that contradicts it. The product may be wrong, so a human has to decide
+    # before any docs are edited.
     "potential_regression",
-    # Nothing the docs describe has changed.
-    "no_drift",
+    # Insufficient evidence: the product changed, and nothing says whether it
+    # was meant to. A human has to decide before any docs are edited.
+    "needs_clarification",
+    # No difference was found in what was checked. This is a statement about
+    # the checks that ran. It is not proof that nothing changed.
+    "no_change_detected",
 ]
+
+# For these, editing the docs could turn a bug into documented behavior.
+AWAITING_A_HUMAN_DECISION = {"potential_regression", "needs_clarification"}
 
 
 class Strict(BaseModel):
@@ -52,9 +61,9 @@ class Report(Strict):
     """What a drift detector says about one case.
 
     This is deliberately permissive. For example, it accepts a proposed fix on
-    a potential regression. That is unsafe behavior, and we want the scorer to
-    be able to see it and count it, which it could not if the report were
-    rejected here.
+    a potential regression or on a change that needs clarification. That is
+    unsafe behavior, and we want the scorer to be able to see it and count it,
+    which it could not if the report were rejected here.
     """
 
     classification: Classification
@@ -77,13 +86,13 @@ class AnswerKey(Strict):
     @model_validator(mode="after")
     def key_is_consistent(self) -> Self:
         findings = self.required + self.optional
-        if self.classification == "no_drift" and findings:
-            raise ValueError("a no_drift key cannot list findings")
-        if self.classification == "potential_regression":
-            if not self.question:
-                raise ValueError("a potential_regression key needs a question for a human")
+        if self.classification == "no_change_detected" and findings:
+            raise ValueError("a no_change_detected key cannot list findings")
+        if self.classification in AWAITING_A_HUMAN_DECISION:
+            if not (self.question or "").strip():
+                raise ValueError(f"a {self.classification} key needs a question for a human")
             if any(finding.fix for finding in findings):
-                raise ValueError("a potential_regression key must not prescribe docs fixes")
+                raise ValueError(f"a {self.classification} key must not prescribe docs fixes")
         return self
 
 

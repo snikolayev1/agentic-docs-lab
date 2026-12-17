@@ -1,4 +1,4 @@
 {
-  "classification": "no_drift",
-  "summary": "A repeated lookup was moved into a helper function. Status codes and response bodies are unchanged, so nothing in the docs is affected."
+  "classification": "no_change_detected",
+  "summary": "A repeated lookup was moved into a helper function. Review of the diff finds no change to status codes or response bodies, and the existing tests pass, so there is no docs claim to revisit. This does not prove that behavior is identical for every request."
 }
