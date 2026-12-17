@@ -5,5 +5,10 @@
     "finding_id": "findings"
   },
   "allow_state_changing": ["PATCH /v1/findings/{finding_id}"],
-  "max_requests": 10000
+  "max_requests": 10000,
+  "source_dir": "src",
+  "app": "skerry.main:app",
+  "state_module": "skerry.store",
+  "state_collections": ["assets", "findings"],
+  "committed_openapi": "openapi/openapi.json"
 }
