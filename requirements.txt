@@ -6,6 +6,9 @@ fastapi==0.168.1
 uvicorn==0.58.0
 pydantic==2.14.4
 
+# The agent
+anthropic==2.22.0                # the Claude API SDK
+
 # Tests and deterministic checks
 httpx2==2.18.1                   # FastAPI's TestClient needs it
 pytest==9.2.0

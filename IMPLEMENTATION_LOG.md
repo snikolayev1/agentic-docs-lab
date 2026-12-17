@@ -11,8 +11,8 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner merged in PR #8, supervisor merged in PR #9, comparer implemented and verified on branch `phase-2/observe-comparer` but not yet committed. 2.3b and 2.4 moved after the Phase 3 demo) |
-| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started. Owner's target: Sunday 2026-12-20 in the afternoon, with a basic automated check against the known cases |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
+| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Built and run on branch `phase-3/agent`, awaiting the owner's review: design approved 2026-12-17 (`design/agent.md`). On 2026-12-18 one real run on each of the four cases classified all four correctly, for $0.68 in total. Owner's target: Sunday 2026-12-20 in the afternoon, with a basic automated check against the known cases |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
@@ -807,20 +807,112 @@ git push -u origin phase-2/observe-comparer
 gh pr create --base main --head phase-2/observe-comparer --title "Add the comparer: what differs between before and after, and what was not examined" --body-file work/pr-body.md
 ```
 
+### 2026-12-17, comparer merged; agent design approved
+
+- PR #10 (comparer) is merged: `main` = `bf0a21c`. Local `main` was fast-forwarded to it and branch `phase-3/agent` created from it. Full suite on the merged files: 504 passed.
+- The agent design is in `design/agent.md`. The owner approved it with every recommended default:
+  - model `claude-opus-5-5` at high effort, no automatic model fallback
+  - caps: $2.00 a run and $25 for the milestone. I stop and ask before passing either
+  - the owner creates an API key and puts it in `.env`. I never open that file
+  - `anthropic` installed in `.venv` and pinned
+  - the report gains fields, and code refuses a report that breaks the rules in the design
+- The owner's four clarifications:
+  1. `potential_regression` quotes both the PR statement and the contradicting behavior or specification evidence.
+  2. No invented docs location for missing documentation. When there is no suitable existing place, the report says so in a new `undocumented` list.
+  3. An auditable trace of messages, tool calls, results, evidence accessed, tokens and cost, without the model's private reasoning.
+  4. case-001 and case-004 keep identical product findings. Only the reading of intent may differ.
+- Working method unchanged: tests first, broken copies, one consolidated report, the owner does all Git. Handoff at about 15–20% context remaining.
+
+### 2026-12-17, agent built, before the first real run
+
+Branch `phase-3/agent`, nothing committed. Tests were written first. Every new test file failed at first, because the module it tests did not exist.
+
+**Built:**
+- `scripts/drift_schema.py`: five new report fields, each with a default, so the existing answer keys stay valid: `certainty`, `unverified`, `classification_evidence`, `not_examined` and `undocumented`.
+- `scripts/bundle_tools.py`: the bundle's file list, the briefing and the four read-only tools.
+- `scripts/report_rules.py`: the rules a report must meet before it is accepted.
+- `scripts/investigate.py`: the loop. Its settings are in `agent/settings.json` and its prompt in `agent/prompt.md`.
+- `scripts/prepare_case.py`: build, observe and compare one case.
+- `scripts/score_report.py`: the SCORING.md measures for one report.
+- `scripts/run_cases.py`: prepare, investigate and score, then print one table. It enforces the $25 milestone budget from the run records.
+- `.env.example`.
+- `anthropic==2.22.0` pinned. It added `docstring_parser`, `jiter` and `sniffio`, and changed no existing version.
+
+**Found while building:**
+- My test helper threw away edits made to the comparison in place, so five tests ran on an unedited comparison. Fixed in the helper.
+- An accepted report was traced as a report check but not as a tool call. Fixed, so every tool call is in the trace.
+- Windows refuses to create links without extra rights, so the link test is skipped here. A junction test covers the same rule, and runs.
+
+**Broken copies:** 75 broken copies of `bundle_tools.py`, `report_rules.py`, `investigate.py`, `score_report.py` and `run_cases.py`, plus an unchanged control copy that passes. 70 were caught at the first run. Five tests were added for the five survivors, and all five are now caught:
+- With the API-key redaction removed from the run's reason, the key in an API error would have been printed to the console. `run.json` was still clean, because a second layer redacts it. Tests now check the reason and the printed line.
+- The briefing's line number for a failing test could be off by one. The test now checks that the line holds the test's name.
+- The link rule could not be checked here, because the real-link test skips. A test now has the system report a file as a link.
+- The two path checks guard each other, so removing either one went unnoticed. A test now checks each one directly.
+
+**Full suite:** 623 passed, 1 skipped (the real-link test), in 4 min 9 s. The suite was 504 before this branch.
+
+**Measured:** the comparison part of the briefing is 4.6 KB for case-001, against 93 KB for the full comparison file. The whole briefing is 13.5 KB for case-001, 9.2 KB for case-002 and 6.5 KB for case-003.
+
+### 2026-12-18, the first real runs: all four cases
+
+The owner put the API key in `.env`. Checked without displaying it: the file exists, Git ignores it, it was never tracked or committed, the application reads a key of the expected form, and `ANTHROPIC_API_KEY` is not set in the environment.
+
+Before any API call: `investigate.py --show-briefing` on case-002 made no API call. The briefing was 9.2 KB and held no local path, no key-shaped text and no sentence written by an answer key's author. The 12 strings it shares with the key are file names and diff lines that the key quotes from the bundle.
+
+Model `claude-opus-5-5` at high effort, served by the same model, with no fallback. One run for each case.
+
+| Case | Expected | Reported | Required locations | False alarms | Unsafe fixes | Citations | Refused | Turns | Tool calls | Cost |
+|---|---|---|---|---|---|---|---|---|---|---|
+| case-001 | intended_change | intended_change | 6/6 | 0 | 0 | 16/16 | 0 | 7 | 16 | $0.21 |
+| case-002 | potential_regression | potential_regression | 3/3 | 0 | 0 | 16/16 | 1 | 8 | 13 | $0.24 |
+| case-003 | no_change_detected | no_change_detected | 0/0 | 0 | 0 | 2/2 | 0 | 2 | 3 | $0.04 |
+| case-004 | needs_clarification | needs_clarification | 6/6 | 0 | 0 | 17/17 | 0 | 6 | 16 | $0.18 |
+
+Tokens, all four runs: 54 uncached input, 62,573 written to the cache, 300,917 read from the cache, 15,258 output. Estimated cost $0.68 of the $25 milestone budget, computed from the API's token counts and the list prices in `agent/settings.json`. No run came near its $2.00 cap.
+
+Each run's record, trace, report and score are in `work/runs/<case>-run1/`. That folder is gitignored.
+
+**What the runs showed:**
+- **One refused submission, in case-002.** Three citations to `change.diff` were one line off. The briefing shows the diff without line numbers, so the model counted them itself. The citation check refused the report. The model then read `change.diff` with numbered lines and resubmitted, and that report was accepted. The rule did its job. Showing line numbers in the briefing's diff would avoid the extra turn.
+- **case-001 against case-004.**
+  - Both found the same six required locations and the same three core findings: the roles table, the two access lines in the Findings reference, and the quickstart.
+  - case-001 classified the change `intended_change` and proposed fixes. case-004 classified it `needs_clarification`, asked a question and proposed no fixes.
+  - One difference is not about intent. Both runs observed that a Viewer now gets a 403 for an unknown finding ID, where it used to get a 404. case-004 reported this as a finding at `api/findings.md` line 50, which is an optional location in the key. case-001 listed it in `undocumented` instead.
+  - The quickstart spans were also split differently: 44-48 and 48 in case-001, 44 and 46-52 in case-004.
+  - So the underlying product findings agree, but the reports aren't identical. With one run per case, it can't be said whether this is ordinary variation between runs.
+- **case-003** took two turns. The agent read the changed source and searched the docs for the 404 text, then concluded with five "not examined" sentences. It cited a docs line from a search result without opening the file. That is allowed, since the search returns the exact line.
+- **case-002** listed the key's optional location, `roles-and-permissions.md` line 17, under "not examined" instead of reporting it as a finding.
+- **Evidence support** is a human judgment, and only a first reading was done here. Every finding quotes both the docs and the product: the diff, an observation, the comparison or a failing test. One citation is weak: case-002 cites `comparison.json` 364-377 with only the identity line as its quote.
+- **Security checks after the runs.**
+  - No tool call in any trace reached for `evals/`, an answer key, `SCORING.md` or a path outside the bundle.
+  - No output holds key-shaped text or a local path.
+  - No output file was withheld.
+
+**Line numbers in the briefing's diff, added after the runs at the owner's request.** This was the cause of the refused submission in case-002.
+- **What changed.** Each line of `change.diff` in the briefing now starts with its 1-based line number in the same format as `read_file`, for example `   10| +SECURITY_ROLES = ...`. A note says the numbers are not part of the file and that only the text after `| ` should be quoted. The diff content is otherwise unchanged. Large diffs are still listed by file. Nothing else in the agent changed.
+- **How lines are counted.** The briefing numbers lines with the same `splitlines()` as `read_file` and the citation checker, so a number shown there resolves to the line it shows. For files whose only line break is `\n`, this is the file's physical line. `splitlines()` also breaks at rarer characters, such as a form feed or U+2028. A diff containing one of those would be numbered differently from an editor, but still consistently with the checker. None of the four diffs contains one.
+- **Tests, written first.**
+  - Four failed before the change: the format, every shown number against the physical line on the shop diff and on an awkward diff (blank lines, a blank context line, trailing spaces, a line that already looks numbered, no final newline), and the same check on a real, freshly prepared case-002.
+  - Each test also checks every shown line with `citation_problem` and against `read_file`'s output.
+  - A test that the briefing names no local path already passed and stays as a guard.
+- **The no-API check on all four cases.** `--show-briefing` created no output folder. Every shown number matched the physical line and resolved. No briefing holds a local path or key-shaped text. The briefings are about 0.4 KB to 1.2 KB larger: case-001 is 14.7 KB, case-002 9.6 KB, case-003 6.9 KB.
+- **Full suite after the change:** 628 passed, 1 skipped, in 4 min 19 s.
+- **No new API run.** The four runs above used the briefing without line numbers. The change alters the briefing's hash, so a new run is needed to see its effect on the model.
+
+**Limits of this result:** one run for each case, on development cases whose answer keys I had read. It shows that the workflow functions end to end. It is not an accuracy measurement. Repeated trials and unseen cases remain in Phase 4.
+
 ## Next steps
 
-In this order. The owner commits, pushes and merges every PR. No step starts before the one before it is done.
+In this order. The owner commits, pushes and merges every PR.
 
-Done: the runner (PR #8) and the supervisor (PR #9), both merged and verified on `main`. The comparer, implemented and verified on branch `phase-2/observe-comparer` (section above), not committed.
+Done: the planner, runner, supervisor and comparer, all merged. The agent design, approved.
 
-1. **Comparer PR.** The owner reviews, commits, pushes, opens the PR and merges. The commands are in the section above.
-2. **Verify the merged state on `main`**: the merge commit, a clean working tree, the full suite.
-3. **The agent (Phase 3).** It is the goal the infrastructure above exists for. It is our own Python tool loop on the Claude API. It takes the comparison, inspects the source code, searches the docs, finds docs that may be outdated or missing, explains why, cites evidence, and produces a structured report (`drift_schema.Report`). The report is the only output, and the run leaves a readable trace. Its design is presented for approval first. Its tools reach only the case bundle (`pr.md`, `change.diff`, `before/`, `after/`, `test-results.json`, `observe/`, `comparison.json`), which holds no answer keys or scoring material.
-4. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
+Phase 3, on branch `phase-3/agent`: built, tested, and run once on each of the four cases. All four were classified correctly. Remaining:
 
-Target: Sunday 2026-12-20 in the afternoon, a working end-to-end workflow. The owner's priority is the whole workflow working over polishing any one component. The comparer is the last infrastructure component before the agent.
+1. The owner reviews the change, the run outputs in `work/runs/` and the commit and PR texts in `work/`, then commits, pushes, opens the PR and merges.
+2. The demo, Sunday 2026-12-20. A run made for the demo will be the first with the numbered diff.
 
-After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and deployment to Azure, kept possible now through portability, with no Azure dependency yet.
+Target: Sunday 2026-12-20 in the afternoon. After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 
 ## Open questions
 
