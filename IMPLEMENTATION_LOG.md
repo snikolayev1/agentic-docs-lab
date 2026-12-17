@@ -11,7 +11,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner implemented and reviewed but not yet committed, supervisor and minimal comparer next. 2.3b and 2.4 moved after the Phase 3 demo) |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner merged in PR #8, supervisor implemented and verified but not yet committed, minimal comparer next. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started. Owner's target: Sunday 2026-12-20, with a basic automated check against the known cases |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
@@ -56,6 +56,9 @@ Out of scope: modules, remote state, multiple environments, deployment pipelines
 | 2026-12-17 | A comparison keeps three statements apart: no behavioral differences observed in the tested scope, no relevant specification differences detected, and what was not examined. It never claims that nothing changed for something it did not investigate | Owner's decision. Identical responses cannot show, for example, a server URL that changed |
 | 2026-12-17 | Order for the demo: Observe (runner, supervisor, minimal comparer), then the agent, then a basic automated check against the known cases. The full deterministic classifier (2.3b) and the full scorer (2.4) follow after the demo | Owner's decision. The agent needs the comparison in the case bundle. It does not need the classifier or the full scorer |
 | 2026-12-17 | The order check is described as a diagnostic for hidden state, never as proof that there is none | Owner's decision. Three orders that agree show only that those three orders agree |
+| 2026-12-17 | An investigation is `complete` only when every required process finished and the consistency checks passed. It never means that before and after behave the same | Owner's decision. Telling the versions apart is the comparer's job |
+| 2026-12-17 | A failed runner process is recorded and never retried, and every other process still runs | Owner's decision. Gather as much diagnostic evidence as possible without pretending the investigation completed |
+| 2026-12-17 | A file in the investigation's output folder that holds a secret is removed, and the investigation is `invalid` | Owner's decision. The offending content must not remain, and the record says so without quoting it |
 
 ### Citation validity vs. evidence support
 
@@ -631,17 +634,69 @@ gh pr create --base main --head phase-2/observe-runner --title "Add the request 
 
 After the merge on GitHub: `git switch main`, `git pull`, `git log --oneline -3`, and `.\.venv\Scripts\python.exe -m pytest`, which should report 369 passed.
 
+### 2026-12-17, runner merged; supervisor interface approved with four clarifications
+
+The owner merged the runner as PR #8 (`main` at `ae15f82`) and confirmed that all 369 tests pass. The supervisor interface was then presented, and the owner approved its direction and the separation of responsibilities, with four clarifications and one correction:
+
+1. **Output limits.** A maximum size for standard output and error, and for the runner's output file. Truncation and termination are recorded explicitly. A test with an application that prints too much.
+2. **Final secret scan.** It covers every retained file, and investigation.json before it is written. A file that holds a secret must not remain. The failure is recorded without the secret. `tool_error` is reconciled with the investigation's statuses.
+3. **Failure handling.** A crash or timeout is recorded and makes the investigation incomplete. Every other independent process still runs, including the other version's. Nothing is retried silently.
+4. **Status semantics.** `complete` means every required process finished and the consistency checks passed. It does not mean before and after are identical.
+5. **Paths.** The claim about absolute paths must match what redaction actually guarantees, including paths in what the application prints.
+
+How each is met:
+
+- **Output limits.** Standard output and error are read by threads and never stored in files. Every byte is counted and only the last 64 KB is held. Reading stops when a stream passes `stream_bytes`. The process then blocks on the full pipe, and the supervisor stops it. A runner output file over `result_bytes` stops the process and is cut back to its last whole line within the limit. Each stored stream says `bytes` and `truncated`. The outcome is `output_limit`, and the reason names the limit.
+- **Secret scan.** Every file in the output folder is searched for every secret, written raw and as JSON escapes it. A file that holds one is removed. The record names the file and the identity, never the content. investigation.json is serialized and searched before it is written. If a secret were still in it, only a short `invalid` record would be written. `tool_error` is a process outcome only, and it makes the investigation `incomplete`.
+- **Statuses**, the first that applies: `invalid` (our own checks failed: a secret was found, or the processes did not all use the same dataset), `incomplete`, `incomparable`, `inconsistent`, `complete`. Every investigation.json carries a fixed note that `complete` is not a statement about whether the versions behave the same. Exit codes: 0 complete, 1 another status, 2 inputs refused.
+- **Paths.** investigation.json names files relative to the output folder. In what it stores from a process (its output and failure reasons), these locations are replaced, as given and as resolved: the before, after and output folders, this project, the Python installation, the temporary folder and the home folder. Any other absolute path is kept as it is. In the runner's own files, only the version folder is replaced: a path the application writes into a body, header, exception or state is recorded as it is. Tests pin both, including a path that stays.
+
+### 2026-12-17, supervisor tests written, shown failing
+
+Branch `phase-2/observe-supervisor` from `main` at `ae15f82`.
+
+- **Shared test API.** The shop moved from the runner's tests into `tests/shop_api.py`: the package, the store, a base app with five item routes, settings, credentials and file helpers. Each test file adds its own routes. A script compared the text the runner's tests write before and after the move: `main.py`, `store.py`, the settings and credentials are identical, and `__init__.py` differs by one word in a docstring. The 97 runner tests still pass, unchanged in what they assert.
+- **`tests/test_supervise_runs.py`**, 42 tests, each starting the supervisor as a process on two shop folders, and one on two copies of this checkout. Before the supervisor existed, all 42 failed for the expected reasons: the script was missing (exit code 2 and no output), `No module named 'supervise_runs'`, or `evals/observe.json` without the three new settings. None failed because of a mistake in the test code.
+
+### 2026-12-17, supervisor implemented
+
+`scripts/supervise_runs.py`. Standard library only, plus our planner and runner. All 42 tests passed on the first run. The real outputs were then read to check that the assertions describe what happened. Three problems were found and fixed, and the runner changed in one place:
+
+- **Reading did not stop at the stream limit.** A version that printed without end had written 34 to 38 MB by the time the 0.1-second check stopped it. Memory and disk stayed bounded, but "stopped at the limit" should mean close to it. The reader now stops reading once the limit is passed: the same process now stops at 50,100 bytes. A test assertion pins it, at most one read of 64 KB past the limit.
+- **A real flaw in my own code: a cut could leave part of a secret.** When output is cut, the stored text started at an arbitrary point, and my first version dropped characters from the start before redacting. That makes a new cut, which can split the next secret: a version that prints a token on every line could leave `p-manager-secret` in the stored text. Neither redaction nor the scan recognizes a fragment. Now the text is redacted first and the start dropped after, so the only possible fragment, at the very start, goes. A new test fails on both the missing drop and the wrong order. The broken copy that drops before redacting reproduces the flaw.
+- **Three behaviors in the approved plan that no test observed**, found while planning the broken copies. Assertions added: a failure reason from the runner that names the temporary folder is stored with `<temp>`; the dataset is copied from before, now with an after version whose own seed differs; a path with the drive letter in the other case is replaced.
+- **One change to the runner.** Its redaction moved into a `Cleaner` class in `run_requests.py`, shared with the supervisor. Two changes to what it does, both flagged for the owner: a location is replaced only as a whole path (`C:/work/before` in `C:/work/before/src`, not in `C:/work/before-notes`). That closes the recorded limitation about short paths such as `/app`, and the supervisor needs it, because the temporary and home folders it replaces can be as short as `/tmp`. And a path starting with a drive letter is also replaced with the letter in the other case. The 97 runner tests pass.
+
+Verified:
+
+- 43 supervisor tests pass in about 80 seconds. The full suite: 412 passed (369 before, plus 43), in about 2.5 minutes.
+- **Broken copies.** 42 copies, each broken in one way: in the supervisor, or in the redaction it shares with the runner. The runner's tests also ran on those that touch the runner. 40 were caught at once. The two that survived were the ones the new test for cut output was meant to catch. The test itself was wrong: its sample was long enough that the final cut to 16,000 characters removed the fragment anyway. With a 100-line sample it catches both, and all 42 are caught. An unchanged copy passes all 140 tests. The slowest copy, without a time limit, took nine minutes to fail.
+- Byte for byte: two investigations of the same versions write identical files.
+- The runners see only the allowlisted environment. A variable set for the supervisor does not reach them.
+- **case-002 by hand**, built with `build_case.py`: status `complete`, exit code 0, 2,125 requests planned, every one observed in each of the six runs, the orders agree in both versions, the starting states and own seeds are equal, the committed OpenAPI matches in both. The escalation request `PATCH /v1/findings/fnd-001 as SecurityReader` gets 403 before and 200 after, with `status` changing from `open` to `suppressed`. No token in any of the 11 files (5.7 MB). The same search finds the tokens in the credentials file. About 21 seconds.
+
+Known limitations, recorded and not fixed:
+
+- Isolation is none, as for the runner. Only for our own synthetic versions.
+- A process the version starts itself is not stopped with the runner. If it keeps a pipe open, the supervisor waits 10 seconds for the reader and moves on.
+- Paths are matched as written, except for the drive letter. Another spelling of a known folder, for example in another case on Windows, is not replaced.
+- Redaction finds a secret only as written. The same as the runner.
+- Whether a process just past a limit was stopped or ended by itself depends on timing. Its outcome is `output_limit` either way, but its reason ("stopped because…") and exit code differ.
+- An error in the command-line arguments exits with 2 and argparse's message, without a `failed` record. The same as the runner.
+- Two checks are defense in depth and cannot be reached without another fault: that every run reports the same dataset fingerprint as the shared copy, and that the exit code agrees with the stage of a `failed` record.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. No step starts before the one before it is done.
 
-1. **Runner PR** (this branch). Implemented, verified and reviewed. Not committed. The owner commits, pushes, opens the PR and merges.
+Done: the runner (PR #8, merged and verified on `main`), the supervisor interface (approved with four clarifications), the supervisor's tests (seen failing) and the supervisor itself (verified, see above).
+
+1. **Supervisor PR** (branch `phase-2/observe-supervisor`). Implemented and verified. Not committed. The owner reviews, commits, pushes, opens the PR and merges.
 2. **Verify the merged state on `main`**: the merge commit, a clean working tree, the full suite.
-3. **Supervisor interface**, presented for the owner's approval. Not before the runner is merged. It must include the requirements recorded above: an environment allowlist, `describe` for both versions, three orders as three processes, a time limit, crash and timeout classification, the request in flight from the last `request_started` line, `run_finished` required whatever the exit code, the shared dataset chosen by the supervisor and passed through `--dataset`, both fingerprints compared with an unexpected difference stopping the comparison as incomplete, the order check as a diagnostic, and the runner's standard output and error not recorded unredacted.
-4. **Supervisor tests first**, seen failing, then the supervisor, verified with broken copies. Commit and merge.
-5. **Comparer PR, minimal.** Observations compared by request ID. Specification differences itemized, including security requirements and server definitions. The three statements kept apart: behavior in the tested scope, specification differences, and what was not examined. The result goes into the case bundle.
-6. **The agent (Phase 3).** Our own Python tool loop on the Claude API. It investigates the source code and the documentation with narrowly scoped tools, using the evidence from the pipeline, and produces evidence-backed recommendations: report only, with a readable trace. This is what the infrastructure above is for.
-7. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
+3. **Comparer interface**, presented for the owner's approval. Not before the supervisor is merged. Its input is an investigation folder. To decide with the owner: what it does with each status other than `complete`. It never claims more than the investigation covered.
+4. **Comparer PR, minimal.** Observations compared by request ID. Specification differences itemized, including security requirements and server definitions. The three statements kept apart: behavior in the tested scope, specification differences, and what was not examined. The result goes into the case bundle.
+5. **The agent (Phase 3).** Our own Python tool loop on the Claude API. It investigates the source code and the documentation with narrowly scoped tools, using the evidence from the pipeline, and produces evidence-backed recommendations: report only, with a readable trace. This is what the infrastructure above is for.
+6. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
 
 After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and deployment to Azure, kept possible now through portability, with no Azure dependency yet.
 
@@ -649,7 +704,7 @@ After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) 
 
 - [ ] Should an unauthenticated request with malformed JSON get 401 instead of 422? Current behavior reveals that the route exists and expects JSON before checking the caller. Low impact here, since the OpenAPI document is public. Pinned by a test, not changed.
 - [ ] Before Phase 5: building a case needs its base commit in local Git history. CI checkouts are shallow by default.
-- [ ] Before Phase 5, and before any patch we did not write: everything that executes code from a case needs a real sandbox (no secrets, no network, restricted file access, resource limits). Today that is the test runs in `build_case.py`, and it will include the runner. Until then both are for patches we authored, on a machine we control.
+- [ ] Before Phase 5, and before any patch we did not write: everything that executes code from a case needs a real sandbox (no secrets, no network, restricted file access, resource limits). Today that is the test runs in `build_case.py`, and the runner, which the supervisor starts eight times for each investigation. Until then all of them are for patches we authored, on a machine we control. The supervisor's allowlisted environment, time and output limits and temporary working folder narrow what a run can do. They are not a sandbox.
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [ ] For the comparer design: how a result states its scope and what it left unexamined, so that `no_change_detected` can never be read as "nothing changed". For example a required list of what was not examined on every result, or no `no_change_detected` at all while that list is not empty.
 - [ ] Before publication: choose a license (MIT or Apache-2.0).
