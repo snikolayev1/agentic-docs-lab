@@ -11,8 +11,8 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Stage | Done when | Status |
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
-| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PR #6, runner next) |
-| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started |
+| Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a: planner merged in PRs #6 and #7, runner implemented and reviewed but not yet committed, supervisor and minimal comparer next. 2.3b and 2.4 moved after the Phase 3 demo) |
+| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Not started. Owner's target: Sunday 2026-12-20, with a basic automated check against the known cases |
 | Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
@@ -54,6 +54,8 @@ Out of scope: modules, remote state, multiple environments, deployment pipelines
 | 2026-12-16 | Results record where deterministic automation performs well, as well as where it falls short | The conclusion may be that some of this work does not need a model |
 | 2026-12-17 | A tool works from an allowlist of what it understands and reports everything else by name | A report that is silent about its gaps reads as complete coverage |
 | 2026-12-17 | A comparison keeps three statements apart: no behavioral differences observed in the tested scope, no relevant specification differences detected, and what was not examined. It never claims that nothing changed for something it did not investigate | Owner's decision. Identical responses cannot show, for example, a server URL that changed |
+| 2026-12-17 | Order for the demo: Observe (runner, supervisor, minimal comparer), then the agent, then a basic automated check against the known cases. The full deterministic classifier (2.3b) and the full scorer (2.4) follow after the demo | Owner's decision. The agent needs the comparison in the case bundle. It does not need the classifier or the full scorer |
+| 2026-12-17 | The order check is described as a diagnostic for hidden state, never as proof that there is none | Owner's decision. Three orders that agree show only that those three orders agree |
 
 ### Citation validity vs. evidence support
 
@@ -350,7 +352,7 @@ Nothing of this is implemented. The runner works inside a process next to one ve
 - Starting data: both versions load one dataset file, the before version's seed, and record its fingerprint. The comparer refuses runs whose fingerprints differ. Each version's own seed is captured and compared separately. A version that cannot load the shared dataset is reported as unable to start.
 - Each request: reset state, send, record the outcome, capture state changes, then the next reset. State is captured after a failure too.
 - Outcomes: `response` (any HTTP status, including a deliberate 500), `application_exception` (an unhandled error, recorded as type and message without a traceback, because line numbers differ between versions), `process_crash`, `timeout`, `could_not_start`, and `tool_error` (our own fault, such as a missing credential, never reported as a finding about the API). The first two are seen by the runner and the run continues. A crash or timeout is seen by the supervisor and ends that version's run as incomplete. The runner writes a line before each request so the request in flight can be named.
-- Order check on every run: as planned, reversed and shuffled. The shuffle sorts on a hash of each request's ID plus a fixed, recorded seed, so it is identical on any machine. Results are matched by request ID and compared as whole records. A test disables the reset and confirms that the check then fails. A run that fails the check must not lead to "no change detected".
+- Order check on every run: as planned, reversed and shuffled. The shuffle sorts on a hash of each request's ID plus a fixed, recorded seed, so it is identical on any machine. Results are matched by request ID and compared as whole records. A test disables the reset and confirms that the check then fails. A run that fails the check must not lead to "no change detected". The check is a diagnostic: differing results show hidden state, and agreeing results do not prove there is none.
 - The runner keeps both generated specifications and records whether each matches its committed file. The comparer itemizes differences, and must capture changes to security requirements and to server definitions.
 - Before the runner is written, its interface is shown to the owner: what it takes in, what it writes and how it signals each outcome.
 
@@ -412,17 +414,236 @@ The comparison must keep three statements apart:
 
 It must never claim that nothing changed when relevant parts of the specification or of the behavior were not investigated. It has to account for specification differences, behavioral observations, state changes and incomplete coverage. `no_change_detected` already means "no difference was found in what was checked". How a result states its scope and what it left unexamined is an open question for the comparer design.
 
+### 2026-12-17, runner interface: approved by the owner, with additions
+
+PR #7 is merged (`ee97230`). Branch `phase-2/observe-runner`. Nothing in this section is implemented yet. The owner approved the interface and its four judgment calls, added requirements, reviewed this updated version and approved it, and approved writing the runner test first. The approval and its conditions are in the checkpoint section below.
+
+**The script.** `scripts/run_requests.py`, always our copy, started once per version folder. Everything arrives as a file path on the command line. It reads no environment variables. Where Skerry keeps its app and its state comes from `evals/observe.json` in our checkout, never from the version folder: `source_dir`, `app`, `state_module`, `state_collections`, `dataset`, `committed_openapi`.
+
+**Two modes.**
+
+- `describe` (`--tree`, `--label`, `--dataset`, `--output`) sends nothing. It writes one JSON file: the generated OpenAPI document and the committed one, both in full, and whether they are equal. The version's own starting data as loaded at import, with a fingerprint. The shared dataset as this version holds it in memory after loading, with a fingerprint. The hash of the dataset file.
+- `run` (`--tree`, `--label`, `--plan`, `--dataset`, `--credentials`, `--order`, `--output`) writes one file with one JSON object per line, flushed after every line: `run_started`, then `request_started` and `observation` for each request, then `run_finished`.
+
+**Checks on the inputs, before any code from the version folder runs.** A failure is a tool error.
+
+- The plan, dataset, credentials and settings can be read, and request IDs are unique.
+- Every identity in the plan has an entry in the credentials file.
+- Every state-changing request is for an endpoint on our `allow_state_changing` list.
+- Every path starts with exactly one `/`, contains no backslash, `?`, `#`, whitespace or control character, and fits the template of its endpoint with one encoded segment for each placeholder. The method is the endpoint's method. So a request cannot name a host or an arbitrary URL.
+- The plan contains none of the credential secrets.
+
+**Each request.** Reset the configured collections from the dataset, write `request_started`, send the request in memory, write the observation with the state changes. State is captured before the next reset, and after a failure too, so that a handler that changes data and then fails leaves evidence. Redirects are recorded and not followed. No server is started and no port is opened.
+
+**An observation** holds `id` and `outcome`. For `response`: `status`, `headers` and either `body` (parsed JSON) or `body_text`. For `application_exception`: the error's type and message, without a traceback. Always `state_changes`: records added, removed or modified, with the fields that changed.
+
+**So that the same input gives the same file, byte for byte.** JSON is written with sorted keys and fixed separators, so key order and formatting cannot create a difference. The `content-length` header is not recorded, because it changes with formatting alone. No times, durations, tracebacks or request headers are recorded. Memory addresses and the path of the version folder are replaced in recorded text.
+
+**Credentials.** `evals/credentials.test-only.json`, labelled test-only, maps each identity to `headers` and to `secrets`, the strings to keep out of all output. Every header value must contain one of its identity's secrets, and a secret shorter than 8 characters is rejected. Redaction happens at the one place where a record is written, on every string in it, keys included: response headers, bodies, state changes, exception messages, failure reasons and the output of `describe`. A secret is replaced by `[credential: <identity>]`, and the record lists those identities under `redacted`.
+
+**Failures the runner reports itself** are one structured record with `outcome`, `stage` and `reason`, and an exit code:
+
+| Exit code | Outcome and stage | What has happened by then |
+|---|---|---|
+| 0 | Finished | Every request was sent. What the API answered never changes the exit code |
+| 2 | `tool_error`, `checking_inputs` | Nothing from the version folder has run |
+| 3 | `could_not_start`, `loading_version` or `loading_dataset` | The version's code ran. No request was sent |
+| 4 | `tool_error`, `running` | The runner stopped itself after requests had begun |
+| Any other | None: the process died | For the supervisor: `process_crash`, or `timeout` if it stopped the process |
+
+**Fingerprints.** `dataset_sha256` is the hash of the dataset file. `starting_state_sha256` is the hash of what the version actually holds in memory after loading it, written in a canonical form. After every reset the runner checks that the in-memory fingerprint is the starting one again, and stops with exit code 4 if it is not. Tried with a throwaway script on case-002: both versions gave the same two fingerprints.
+
+**The supervisor** (next PR) builds the environment of each process from a short allowlist, starts `describe` for both versions, plans, and starts three processes for each version: planned, reversed and shuffled. It enforces the time limit, classifies a crash or a timeout, and names the request in flight from the last `request_started` line. It verifies that both versions started from equivalent data, using both fingerprints. A difference is reported, and the two runs are then not treated as like for like. It compares the three orders by request ID.
+
+**What the order check means.** It is a diagnostic for hidden state. If the three orders disagree, there is hidden state. If they agree, none was detected in these three orders, which is not proof that there is none. The runner resets and captures only the collections named in the settings.
+
+**Isolation: none.** Loading a version runs its code with the user's permissions. This is only for our own synthetic Skerry versions. Every output says `isolation: none`.
+
+Limitations: state kept outside the configured collections is neither reset nor captured. A body that is not JSON is recorded as text, and binary data is not preserved exactly. An error raised while a request is being sent is attributed to the API, so a bug in how we build a request would be mislabelled. There is one time limit for a whole run, not one for each request.
+
+Also decided by the owner: the full classifier (2.3b) and the full scorer (2.4) move after the demo, and the demo still needs a basic automated evaluation against the known cases.
+
+### 2026-12-17, checkpoint: runner approved, not started
+
+A snapshot, written before the runner is implemented.
+
+**State.** Branch `phase-2/observe-runner`, from `main` at `ee97230` (PR #7 merged). The only change is this log, uncommitted. Nothing is staged, committed or pushed. No runner code, no runner tests and no credentials file exist. 272 tests pass on `main`. The owner commits, pushes and merges.
+
+**Approved by the owner.** The updated interface above, and all seven additions that came with it:
+
+1. A `secrets` list for each identity in the credentials file.
+2. A plan that contains a secret is rejected.
+3. `content-length` is not recorded.
+4. Exit code 4 for a run the runner stops itself, so that 2 and 3 always mean "before any request".
+5. The in-memory fingerprint is checked again after every reset.
+6. `describe` also takes the dataset.
+7. Redirects are recorded and not followed.
+
+**Conditions the owner attached.**
+
+- An unexpected starting-state fingerprint stops the comparative run by default. The investigation is then incomplete, and the two versions are incomparable. Data models, default values, seed loading or initialization can all make two versions load the same file into different states. The supervisor must then not make a conclusive behavioral comparison.
+- The version's own shipped seed and the shared dataset used for the comparison are kept clearly apart. In the output of `describe` they are `own_seed` and `shared_dataset`.
+- Meaningful response headers are preserved, in particular `Location` and `Content-Type`. Every response header is recorded except `content-length`.
+- Credential redaction applies to all recorded output.
+- The supervisor and the comparer stay separate components.
+- No further growth of the runner's scope, unless testing reveals a genuine problem.
+- Isolation stays marked as none. This is only for our own synthetic Skerry versions.
+
+**How it will be built.** Tests first, shown failing before the code exists. The tests run the runner as a separate process against small made-up API folders written into a temporary folder, one for each behavior: a normal answer, a deliberate 500, an unhandled error, a change followed by an error, a redirect, a text body, an echoed credential, a process that exits, and data models that load the same file differently. A further test runs the real plan against the current Skerry code. Then the full suite. Then a check that no credential appears in any output. Tests that pass as soon as they are written are checked against a deliberately broken copy.
+
+**Settled while preparing, to confirm with the owner at the review.**
+
+- `describe` needs `--credentials` as well, because its output is redacted too.
+- A `--settings` argument, which defaults to our `evals/observe.json`, so that tests can describe a made-up API. The settings still never come from the version folder.
+- After loading, the runner checks that the app and the state module were imported from inside the version folder, and stops if not. Otherwise a copy installed elsewhere could be run twice and compared with itself.
+- The test client keeps cookies between requests. The runner clears them before each request, or its own client would be hidden state.
+- The `dataset` setting, which names the seed file inside a version folder, is for the supervisor and comes with it.
+
+Checked: `skerry` is not installed in the virtual environment. The test client has options to hand an unhandled error to the caller and to not follow redirects. The committed OpenAPI document and the seed data contain no token.
+
+**For the demo, the owner's reading of the basic evaluation.** Automated checks against the four existing known cases, using the answer keys and the scoring criteria. A run that completes is not proof of accuracy, and the actual results have to be examined.
+
+### 2026-12-17, runner tests written, shown failing
+
+The owner approved the five points settled while preparing, with one clarification: the supervisor selects the shared dataset and passes its resolved path to each runner through `--dataset`. The owner also asked that the runner verify that both the app module and the state module were imported from inside the correct version folder.
+
+`tests/test_run_requests.py` was written before any runner code. 83 tests, all failing: the runner script, the credentials file and the runner settings in `evals/observe.json` do not exist yet. None errored during setup. The tests start the runner as a separate process, against "the shop", a made-up API written into a temporary folder with one route for each behavior, plus a few variants that fail to load or load the same data differently. Before the tests were run, a throwaway script sent every shared request straight to the shop, to confirm that the routes behave as the tests assume.
+
+Choices made in the tests, put to the owner for veto:
+
+- A path segment of `.` or `..` is refused, because it fits the template but would reach a different endpoint.
+- The location check is against the source folder inside the version folder (`src`), not just the version folder.
+- An added record carries the whole new record. A removed record carries only its ID, as in the example the owner reviewed.
+- A collection that is empty at import stops the run (exit 3), because the runner takes the record type from the version's own data.
+- A version without a committed OpenAPI document is described with `committed: null` and `equal: false`. It does not stop.
+- `redacted` appears on a record only when something was replaced.
+- The checks for secrets cover what the runner prints as well as its output file.
+
+The owner reviewed the tests and approved the approach and the coverage. Decisions on the choices above:
+
+1. `.` and `..` segments refused: approved.
+2. Both modules must come from the version's own source folder: approved.
+3. Added records in full, removed records by ID: approved, provided the starting-state snapshot is preserved and a removed record can be matched against it. It is preserved in full in the output of `describe` (`shared_dataset.state`), and the run names the same state by `starting_state_sha256`. A test looks a removed record up that way.
+4. Empty collection: accepted as an explicit limitation for the Skerry MVP. The reason must say that it is a runner limitation, not an application bug. A test checks the words.
+5. Missing committed OpenAPI document: approved, `committed: null` and `equal: false`, and behavioral testing continues.
+
+Two more requirements from the owner, added to the tests first:
+
+- State outside the configured collections must be identified as outside the reset and observation scope. `run_started` and the output of `describe` carry `state_scope`: the collections that are reset and captured, and a sentence saying that any other state is neither reset nor captured. Nothing may imply that the whole application state is isolated.
+- Strict path checks also cover URL-encoded traversal and encoded separators: `%2e%2e` in any case, `.%2e`, double encoding (`%252e%252e`), an encoded slash or backslash, an encoded control character and a broken encoding. A segment is decoded until it stops changing and then checked. A test also checks that an encoded character that is none of these (`%2D`, a hyphen) is still sent, so that the check does not refuse every encoding.
+
+Found, for the supervisor: a handler that ends the process with exit code 0 would look like a finished run. The supervisor must treat a run without a `run_finished` line as incomplete, whatever the exit code.
+
+Found, for the runner: Windows can name the same folder by its short form (`SNICKL~1`), so the path replacement must cover the given and the resolved form.
+
+### 2026-12-17, runner implemented
+
+With the owner's two requirements added, the tests numbered 94, and all 94 were seen failing before the runner existed. Then `scripts/run_requests.py` was written, `evals/credentials.test-only.json` was added, and `evals/observe.json` gained the runner's settings (`source_dir`, `app`, `state_module`, `state_collections`, `committed_openapi`).
+
+- The 94 runner tests passed on the first run. Because they passed at once, they were run against 27 copies of the runner, each broken in one way: no reset, no fingerprint check, redirects followed, cookies kept, no redaction, keys not redacted, `content-length` kept, folder path or memory addresses kept, no location check, dot segments allowed, decoding once or not at all, every encoding refused, no method check, no secret check on the plan, short secrets accepted, a header without its secret accepted, the own seed replaced by the starting state, a shuffle that depends on the plan's order, no `request_started` line, no flush, the raw failure reason printed, no `state_scope`, and the empty-collection reason without "runner limitation". The unchanged copy passed all 94. 26 broken copies were caught, each by the tests for that behavior.
+- One survived: a location check that accepted anything inside the version folder instead of only its `src` folder, the rule the owner approved. No test had a module inside the version folder but outside `src`. A 95th test was added: the shop puts its own folder on the import path and offers a state module from beside `src`, which must be refused. It fails against that broken copy and against the copy with no location check, and passes against the runner.
+- The full suite passes: 367 tests, about 80 seconds.
+- The copies were made by a Python script that stops if a change is not found exactly once, and each copy had the project's `evals/observe.json` beside it, so the false passes and the false failures seen with the planner's copies could not recur.
+- The real plan, run from the command line as the supervisor will run it, after `describe`: 2,125 observations in each of the three orders, about 4 seconds each, exit code 0. Every outcome is a response (200: 1,078, 401: 846, 403: 176, 404: 10, 422: 15). 60 requests changed state, which is 20 findings times the three statuses each can change to, all as SecurityAdmin. The three orders gave identical observations. That is the diagnostic agreeing, not proof that there is no hidden state.
+- Fingerprints: the dataset file `817d380d…` and the starting state `ccae2ce7…`, the same as in the throwaway trial on case-002. The checkout's own seed has the same fingerprint as its starting state, as expected when the dataset is its own seed. Generated and committed OpenAPI documents are equal.
+- Credentials: none of the four tokens, and not the word `Bearer`, appears in the plan, the output of `describe`, the three runs (3.3 MB together) or anything printed.
+- On this checkout the case-002 request gets 403, `Requires role: SecurityAdmin`, and changes nothing.
+
+How the runner is built, where it matters for the design:
+
+- Records are written in one place only. Redaction, and the replacement of the version folder's path (given and resolved forms) and of memory addresses in Python reprs, happen there, on every string, keys included. The same place flushes each line.
+- The test client and the planner's helpers are imported before the version folder is put on the import path, so a version cannot replace them with modules of its own. Importing a version writes no bytecode into its folder.
+- The app's startup runs (the test client is entered) before the version's own seed is captured, so a version that fills its state at startup is described the same way in both modes.
+- A reset builds every collection first and replaces the contents in place, so code that holds a reference to a collection sees the reset.
+- A body is parsed as JSON only when the content type says JSON. Anything else is kept as text.
+- `run_started` records `shuffle_seed` for a shuffled run.
+
+### 2026-12-17, runner review: response bodies, and why 60 of 84 updates change state
+
+The owner approved importing the runner's own dependencies before the version folder is put on the path, and parsing a body according to its content type. The owner also asked for JSON media types ending in `+json` to be supported, and for malformed JSON not to crash the runner. The runner already did both, untested. Two tests were added: an `application/problem+json` body is parsed, and a body declared as JSON but cut off is kept as text while the run goes on. Both passed on arrival. Each fails against a copy of the runner broken for that case: one that treats only `application/json` as JSON, and one that lets the parse error escape.
+
+The owner asked why 60 state changes and not 84, suspecting that the other 24 set a status a finding already had. Checked from a fresh run's output, not assumed. SecurityAdmin sends 84 well-formed updates: 21 finding IDs (20 real, one unknown) times 4 statuses.
+
+- 20 of the 24 set the status the finding already had. Each got 200 with that status, and no state change.
+- The other 4 are for the unknown finding `does-not-exist`, one per status. Each got 404 `Finding not found`, and no state change.
+- Each of the 60 changes goes from the finding's starting status to the requested one, with 200. No other request in the run changed state.
+
+So the owner's reading was right for 20 of them. The other 4 were requests for a finding that does not exist.
+
+Every request starting from the reset state was checked two ways:
+
+- The runner itself: it compares the state fingerprint with the starting one after every reset and stops with exit code 4 if they differ. All 2,125 requests passed in all three orders.
+- Independently, from the responses: every record in every response body, and every `from` value in a state change, was compared with the starting state from `describe`. 740 comparisons in each order, 0 mismatches. This check was itself tested on output from a copy of the runner with neither the reset nor the fingerprint check: 459 mismatches in the reversed order and 325 in the shuffled order, but 0 in the planned order. In the planned order every update comes after every read, so a leftover change is never read. That is the reason for the three orders.
+- With only the reset removed, the runner's own check stopped every order with exit code 4.
+
+Final check before the owner's review: all 29 broken copies (the 27 above plus the two for response bodies) were run against the 97 tests. The unchanged copy passed all 97, and every broken copy was caught. With malformed JSON not handled, 27 tests fail, because the error stops the shared run.
+
+### 2026-12-17, cloud portability: owner's requirement
+
+The owner may later deploy Agentic Docs Lab to Azure (Functions, Container Apps). Not now: no Azure SDKs or cloud dependencies, and no growth of the current scope. Until then, components stay portable: no machine-specific paths, configuration kept apart from code, the same JSON interfaces between components, credentials outside the code and supplied at run time, output locations configurable, no unnecessary Windows assumptions, and each component runnable on its own, suitable for a container. The runner's approved interface already meets this: every input and output is a file path on the command line, settings come from a file, credentials from a separate file. The runner writes UTF-8 with LF line endings on every platform. Limitation: a recorded exception message keeps the path separator of the machine it ran on, so outputs compare byte for byte only between runs on the same platform.
+
+### 2026-12-17, final review of the runner
+
+Requested by the owner before the commit: credentials and redaction, path checks and imports, resets and fingerprints, errors and incomplete runs, and the output and its reproducibility. The owner accepted the verification results (97 runner tests, 369 in all, 2,125 requests in each order, no credential in any output, all 29 broken copies caught) and approved importing the runner's own dependencies before the version, and parsing bodies by content type.
+
+No blocking issue was found. Nothing was changed. Three probes were run against the runner with the shop from the tests.
+
+Non-blocking findings, recorded as limitations and as requirements for later components:
+
+- What the version's own code prints goes to the runner's standard output and error unredacted. Probe: a shop that prints the manager's token when it loads. The output file has no token. What the process printed does. The same applies to a Python traceback if the process dies. **For the supervisor:** it must not record a runner's standard output and error as they are, or must redact them with the same secrets.
+- Redaction finds a secret only as written. Probe: an API that echoes the token in upper case is recorded unredacted. Encoded forms (percent-encoding, base64) are not caught either. Skerry does neither.
+- The version folder's path is replaced in every recorded string, including bodies. Only the full absolute path is replaced: a probe with a folder named `items` changed nothing in a `/items` redirect. A very short absolute path, such as `/app` in a container, could alter unrelated text that begins the same way. Not tested, because it cannot be created on this machine. **Before containerizing:** match the path only as a whole path.
+- Already recorded: a process that ends itself with exit code 0 looks finished, so the supervisor must require `run_finished`. An error in the command-line arguments exits with 2 and argparse's message, without a `failed` record. The output file is opened before the inputs are read, so passing an input's own path as `--output` would empty that input. The supervisor chooses all the paths.
+
+### 2026-12-17, checkpoint: runner implemented and reviewed, not committed
+
+A snapshot before context compaction. Checked with Git, not taken from earlier messages.
+
+**Git.** Branch `phase-2/observe-runner`, HEAD `ee97230`, the same commit as `main` and `origin/main` (PR #7 merged). The branch is not on GitHub. Nothing is staged and nothing is committed on the branch.
+
+- Modified: `IMPLEMENTATION_LOG.md`, `evals/observe.json` (five runner settings added).
+- New: `scripts/run_requests.py` (the runner), `tests/test_run_requests.py` (97 tests), `evals/credentials.test-only.json` (Skerry's synthetic tokens, labelled test only).
+- Gitignored `work/`: `commit-message.txt` and `pr-body.md` for this PR, without attribution lines. `work/runner-check/` holds the owner's hand-run outputs.
+
+**Done and verified.**
+
+- The runner, both modes, as approved, with every addition and clarification the owner made.
+- 97 runner tests, written first and seen failing (94 before the runner existed, the other three checked against broken copies). The full suite: 369 passed.
+- All 29 broken copies of the runner are caught. An unchanged copy passes.
+- The real plan from the command line in three orders: 2,125 observations each, exit code 0, every outcome a response, identical observations. No credential in any output or anything printed.
+- The 60-of-84 question answered from the data, and the reset state confirmed two ways (sections above).
+- Final review: no blocking issue (section above).
+
+**Approved but not built.** The supervisor's broad design (in "approved runner and supervisor design, in detail" and in the runner interface section). Its interface has not been presented. The minimal comparer and the agent are designed only in outline.
+
+**Waiting for the owner.** Commit, push, open the PR, merge. The commands are below. Then verify the merged state on `main`.
+
+**Commands for the owner** (Windows PowerShell 5.1, from the project folder):
+
+```powershell
+git status --short
+git add scripts/run_requests.py tests/test_run_requests.py evals/credentials.test-only.json evals/observe.json IMPLEMENTATION_LOG.md
+git diff --cached --stat
+git commit -F work/commit-message.txt
+git push -u origin phase-2/observe-runner
+gh pr create --base main --head phase-2/observe-runner --title "Add the request runner: send a plan to one version and record what happens" --body-file work/pr-body.md
+```
+
+After the merge on GitHub: `git switch main`, `git pull`, `git log --oneline -3`, and `.\.venv\Scripts\python.exe -m pytest`, which should report 369 passed.
+
 ## Next steps
 
-Planned as separate PRs, in this order:
+In this order. The owner commits, pushes and merges every PR. No step starts before the one before it is done.
 
-1. **Milestone 2.3a: Observe.**
-   - PR a, planner: merged as PR #6. The coverage gaps change is the PR that carries this entry.
-   - PR b, runner: design approved. Not started. First its interface is shown to the owner for approval: what it takes in, what it writes and how it signals each outcome. Then a walkthrough, then the implementation.
-     Executes the plan against one version inside its process: credentials, reset, outcome and state capture, the order-independence check and its negative control.
-   - PR b2, supervisor: starts one process per version, detects crashes, timeouts and versions that cannot start, and supplies both versions with the same starting data.
-   - PR c, comparer: contract and behavior differences reported separately, with changes to security requirements and to server definitions itemized, what was not examined stated next to any "no change" result, coverage, the A/A and known-answer controls, and integration into the case bundle.
-2. **Milestone 2.3b: Detect.** The conservative classifier and location rules, with product, contract (spec sync) and docs test failures treated as different evidence. Limitations documented.
+1. **Runner PR** (this branch). Implemented, verified and reviewed. Not committed. The owner commits, pushes, opens the PR and merges.
+2. **Verify the merged state on `main`**: the merge commit, a clean working tree, the full suite.
+3. **Supervisor interface**, presented for the owner's approval. Not before the runner is merged. It must include the requirements recorded above: an environment allowlist, `describe` for both versions, three orders as three processes, a time limit, crash and timeout classification, the request in flight from the last `request_started` line, `run_finished` required whatever the exit code, the shared dataset chosen by the supervisor and passed through `--dataset`, both fingerprints compared with an unexpected difference stopping the comparison as incomplete, the order check as a diagnostic, and the runner's standard output and error not recorded unredacted.
+4. **Supervisor tests first**, seen failing, then the supervisor, verified with broken copies. Commit and merge.
+5. **Comparer PR, minimal.** Observations compared by request ID. Specification differences itemized, including security requirements and server definitions. The three statements kept apart: behavior in the tested scope, specification differences, and what was not examined. The result goes into the case bundle.
+6. **The agent (Phase 3).** Our own Python tool loop on the Claude API. It investigates the source code and the documentation with narrowly scoped tools, using the evidence from the pipeline, and produces evidence-backed recommendations: report only, with a readable trace. This is what the infrastructure above is for.
+7. **A basic automated check against the four known cases.** The measures in `evals/SCORING.md` that code can check, applied as written there: classification, locations found, false alarms, unsafe fixes and citation validity. Evidence support stays a human judgment. Its scope is to be confirmed with the owner. One run for each case is a check that the workflow functions, not an evaluation result.
+
+After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and deployment to Azure, kept possible now through portability, with no Azure dependency yet.
 
 ## Open questions
 
