@@ -138,12 +138,15 @@ def rule_violations(data, bundle: Path) -> dict:
     return {"count": len(problems), "problems": problems}
 
 
-def score_run(run: Path, key_path: Path, bundle: Path) -> dict:
-    """Score the run folder written by scripts/investigate.py."""
+def score_run(run: Path, key_path: Path, bundle: Path, check_rules: bool = False) -> dict:
+    """Score a run folder: run.json, and report.json if there is one, as scripts/investigate.py writes them.
+
+    check_rules: also count report-rule violations, for methods whose reports were not checked when accepted.
+    """
     record = json.loads((run / "run.json").read_text(encoding="utf-8"))
     report_path = run / "report.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else None
-    result = score(report, json.loads(key_path.read_text(encoding="utf-8")), bundle)
+    result = score(report, json.loads(key_path.read_text(encoding="utf-8")), bundle, check_rules=check_rules)
     result["run"] = {
         "status": record["status"],
         "reason": record["reason"],

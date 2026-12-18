@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 measurement built on branch `phase-4/measurement` |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12). 4.1 harness built and corrected after two reviews, on branch `phase-4/evaluation-harness`, not committed. Paid evaluation is disabled until 4.2 |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
 
@@ -1141,12 +1141,142 @@ The two existing `no_change_detected` tests now give their bundle a complete `co
 
 **Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 785 passed and 1 skipped (`tests\test_bundle_tools.py:54`, "this machine does not allow creating links"), in 4 min 31 s. It was 769 before this rule.
 
+### 2026-12-18, milestone 4.1: the evaluation harness
+
+PR #12 (4.0) was merged as `3a7e51e`. Branch `phase-4/evaluation-harness`, nothing committed. No API call was made.
+
+The working tree held one untracked file, `sage-phase-4.0.txt`. It is a saved `git diff` with terminal colour codes, probably saved by accident from the pager. I left it alone. Until it is deleted or moved, the harness refuses to run, which is the clean-tree check working.
+
+**Built.** `design/evaluation.md`, "The harness (4.1)", has the details.
+- `scripts/run_eval.py`: `run`, `score`, `verify` and `export`. It covers:
+  - the layout under `work/evaluations/<split>/<evaluation>/`
+  - the manifest: commit and clean tree, environment, hashes, method configuration, matrix and bundle digests
+  - trial identity and resume
+  - interrupted, failed and invalid trials
+  - the budget and the $2 cap
+  - split isolation and the freeze tag for holdouts
+  - scoring through `score_report.score_run` and `aggregate_scores.aggregate`
+  - verification by preparing every case again
+  - export of the committable record, with trace hashes
+- The agent is wired in as a method. The key is read once, given only to the client, and searched for in every trial's files.
+- `deterministic` and `oneshot` are refused until 4.3 and 4.4.
+- `scripts/score_report.py`: `score_run` gains `check_rules`, so the one-shot baseline's reports will be checked by the shared rules.
+- `scripts/build_case.py` and `scripts/prepare_case.py`: an optional cases folder, so holdout cases (`holdout-NNN`) live in `evals/holdout/`.
+- `evals/holdout/README.md`: the holdout rules.
+- `scripts/bundle_tools.py`: the `observe/` allowlist for `read_file`, also stated in the briefing.
+
+**The `observe/` hardening, made concrete.** The item came from the PR #11 review as "restricting direct `read_file` access to `observe/`". Before restricting anything, I checked what the Phase 3 runs actually did:
+- Three of the four read `observe/after/run-planned.jsonl` to quote a line exactly.
+- 8 of their citations point there.
+
+So the planned runs stay readable, along with `lines.json` and `plan-summary.txt`. Refused:
+- the stored process output, in `investigation.json`
+- the dataset
+- the descriptions
+- the full plan
+- the reversed and shuffled runs
+
+Search already left `observe/` out.
+
+**Tests, written first.**
+- The allowlist tests: 7 failed before the change. The test that the planned runs stay readable passed, as a guard.
+- `tests/test_run_eval.py` failed at collection before `run_eval.py` existed.
+- Two of my own tests had arithmetic that would not exercise what they claimed, and were fixed before the code was written:
+  - a budget that let every trial through
+  - a resume that would have been refused for its matrix, not its bundle
+- Added along the way: a method that leaks its secret, scoring an evaluation with trials still to run, and the cases folder passed to the build.
+- The harness tests use stand-in methods, a stand-in for preparation, and a real Git repository per test. The one agent test drives `investigate` with the scripted client.
+
+**Broken copies.** 35 broken copies:
+- 31 of `run_eval.py`
+- 1 of `score_report.py`
+- 3 of the allowlist
+
+The first run caught 34. The survivor removed the check that every trial has a score before export, and a test for that was added. Now all 35 are caught, and the unchanged copies pass.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 835 passed, 1 skipped, in 5 min 3 s. It was 785 at the end of 4.0. The skip is the same real-link test, `tests\test_bundle_tools.py:54`.
+
+### 2026-12-18, 4.1 corrections after two reviews
+
+The harness above was reviewed twice before any commit. The first review was my own architecture review. The second was an independent review by Astra 6.3, which is kept outside this repository. The owner approved Astra's reduced plan:
+- fix the harness now
+- build the execution lock and the budget enforcement in 4.2
+- run no paid evaluation until both have tests
+
+No API call was made, and no holdout content or answer key was opened by hand. The tests read the four development keys, as before.
+
+**State before the change.** Branch `phase-4/evaluation-harness` at `3a7e51e`, the same commit as `main` and `origin/main`. Nothing was staged, and there were no tags or stashes. Eight tracked files were changed and four were untracked, exactly as both reviews describe.
+
+**Fixed.** The probe letters refer to the reviews.
+- **Failures stop the run (probe G).** Before, one API failure made every later trial an `api_error` marked finished, and none of them ever ran again.
+  - A trial now ends in one of five states: `finished`, `failed`, `uncertain`, `invalid` or `interrupted`. `design/evaluation.md` has the table.
+  - Any state but `finished` stops the run with exit 1.
+  - A request that was sent and never answered makes its trial `uncertain`, because it may have been charged.
+  - No trial with a record is ever sent again.
+  - The agent counts the requests it sent and answered. In an evaluation its client makes no SDK retries.
+- **Paid execution is disabled.** `PAID_EXECUTION` is off. Paid methods are refused before the key is read, and methods that cost nothing still run.
+- **Records you can trust (probes H, I, J).**
+  - Records are written whole: to a temporary file, then renamed.
+  - The final trial record is written last. It holds the hash of every file the method left.
+  - Scoring and export refuse a trial still marked started, a record that cannot be read, and files without a record.
+  - A trial that did not finish is scored as no report, even when a report lies beside it.
+  - A finished trial whose cost is missing, negative, NaN or text stops the count and is never read as $0. A finished trial over its cap stops the run.
+- **Evidence (probe B, and the empty plan).** One check, `bundle_tools.evidence_problems`:
+  - The agent refuses an invalid investigation before calling the API. Partial evidence still reaches it.
+  - The harness refuses, for every method, any bundle that is not complete and fully compared. It opens each bundle as the agent would, so an answer key in a bundle is refused for every method.
+  - Coverage is not judged.
+- **The three-report limit.** Before, a fourth submission in the same response as the third refusal was checked and could be accepted. Now nothing in a response runs after the run ends, and a separate guard refuses any submission past the limit.
+- **Scoring provenance (probe K).** `score` refuses a dirty tree. It writes `scoring.json`: the commit, the manifest's hash, the scorer's files and each key's hash. Scores and the aggregate name what they came from by hash. Export checks every link again and recomputes the aggregate.
+- **Git.** A failed `git status` is refused, no longer read as a clean tree. A Git failure while checking the freeze tag is reported as one.
+- **Verify.** It now compares the fresh bundle and the stored bundle with the file listing fixed when the evaluation started. Before, it compared only those two with each other, so drift in both was missed.
+- **Environment (probe F).** The manifest now records every installed package: the locked ones, and the others apart. A locked package that is missing or at another version is refused, and an extra one is only recorded. The old list asked for `httpx`, which this project does not use. It uses `httpx2`.
+- **Budget inputs.** A budget outside $0 to $40, NaN or infinity is refused, and so is a paid cap outside ($0, $2].
+- **Consistency.** With no report in any trial of a case, location overlap is no longer 100%. It is not given, and a count of trials with a report sits beside it. `evals/SCORING.md` states this. No result existed yet.
+- **Smaller fixes.**
+  - The agent records every model that answered, not only the last.
+  - A failed preparation no longer leaves a folder that blocks the next run.
+
+**Decisions for the owner.**
+1. A `failed` trial that had model output stops the run. Astra's table says to keep it as a failed trial. It is kept and scored as no report, and the run also stops, which is more conservative.
+2. The consistency sentence in `SCORING.md`. It changes approved text, before any result.
+3. Not done in 4.1: requiring a report to account for every material difference. That changes the measured system, so it is planned as version 2 (C1). Today recall measures what a report misses.
+4. `.env.example` still says only `investigate.py` reads the key. That is true while paid execution is off. Correct it in 4.2, when the harness may read it.
+5. The holdout reserve: Astra's $16, above my $12. To decide before 4.5, from measured costs.
+
+**Tests.**
+- 44 new tests, 82 cases:
+  - `test_run_eval.py`: 30
+  - `test_investigate.py`: 9
+  - `test_bundle_tools.py`: 4
+  - `test_aggregate_scores.py`: 1
+- Six existing tests now expect the corrected behavior:
+  - scoring needs a clean tree
+  - a method that raises stops the run
+  - export lists `scoring.json`
+  - the agent test turns paid execution on
+  - an interrupted trial stops the run
+  - consistency shows the count of reports
+- **On the code before the corrections**, 45 tests fail (82 cases): 41 of the new ones and 4 of the six changed ones. This ran in a scratch copy. The old files were rebuilt and checked by SHA-256: `run_eval.py` `df53a3500653`, `investigate.py` `614084f1f727` and `bundle_tools.py` `898349381d14`. Three new tests pass on the old code on purpose. They guard what must not change: partial evidence reaches the agent, unpaid methods run, and a coverage gap is allowed.
+- **Broken copies.** 24 broken copies, one per fix, in a scratch copy, and all 24 are caught. The submission limit needed two: with one guard removed, the other still holds.
+- **Full suite:** 917 passed, 1 skipped, in 4 min 55 s. The skip is the same link test.
+
+**What 4.1 still does not guarantee.** `design/evaluation.md` lists these:
+- one process at a time
+- a ceiling on a run's cost
+- a freeze checked by content
+- holdout keys kept out of the repository
+- a timeout on the test runs in case preparation
+- reports that account for every difference, or fixes that are true
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. 4.0 measurement and changed-line coverage: review, commit and merge. They can be one PR or two. The files overlap only in this log and `design/evaluation.md`.
-2. 4.1 harness, 4.2 cases 005–008, 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
+1. 4.1 harness, with its corrections: review, commit and merge. Delete or move `sage-phase-4.0.txt` first, or the harness will refuse to run.
+2. 4.2:
+   - First, the paid-run safeguards: one evaluation process at a time, and budget enforcement that holds during a trial. Paid execution stays off until both have tests and the owner approves.
+   - Then cases 005–008.
+3. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 

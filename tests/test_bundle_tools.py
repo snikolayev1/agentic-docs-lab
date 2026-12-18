@@ -158,6 +158,36 @@ def test_read_file_caps_characters(tmp_path):
     assert "start_line=" in text
 
 
+def test_read_file_still_opens_the_planned_runs_and_the_lines_files_in_observe(tmp_path):
+    # The Phase 3 runs read observe/after/run-planned.jsonl to quote a line exactly, and cited it.
+    root = make_bundle(tmp_path / "bundle")
+    write(root / "observe" / "after" / "lines.json", '{"type": "lines"}\n')
+    write(root / "observe" / "plan-summary.txt", "3 requests planned\n")
+    bundle = Bundle(root)
+    for name in ("observe/after/run-planned.jsonl", "observe/before/run-planned.jsonl",
+                 "observe/after/lines.json", "observe/plan-summary.txt"):
+        assert bundle_tools.read_file(bundle, name).startswith(f"{name}, lines 1-")
+
+
+@pytest.mark.parametrize("name", [
+    "observe/investigation.json", "observe/plan.json", "observe/dataset.json", "observe/after/describe.json",
+    "observe/after/run-reversed.jsonl", "observe/before/run-shuffled.jsonl",
+])
+def test_read_file_refuses_the_rest_of_observe_and_says_what_to_use(tmp_path, name):
+    root = make_bundle(tmp_path / "bundle")
+    write(root / name, '{"stored": "process output or raw data"}\n')
+    bundle = Bundle(root)
+    for spelling in (name, "./" + name, name.replace("/", "\\")):
+        with pytest.raises(ToolError) as refused:
+            bundle_tools.read_file(bundle, spelling)
+        assert "get_observation" in str(refused.value) and "run-planned.jsonl" in str(refused.value)
+
+
+def test_the_briefing_says_which_observe_files_read_file_opens(bundle):
+    files = bundle_tools.briefing(bundle).split("## Files in the bundle\n", 1)[1]
+    assert "run-planned.jsonl" in files and "lines.json" in files
+
+
 def test_read_file_refuses_a_start_past_the_end_and_a_binary_file(tmp_path):
     root = make_bundle(tmp_path / "bundle")
     (root / "after" / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
@@ -465,3 +495,98 @@ def test_run_tool_refuses_a_tool_that_is_not_read_only(bundle):
         bundle_tools.run_tool(bundle, "write_file", {"path": "x"})
     with pytest.raises(ToolError, match="arguments"):
         bundle_tools.run_tool(bundle, "read_file", {"file": "x"})
+
+
+# --- Which evidence may go to a model (4.1 corrections) ----------------------------------------------------
+
+NOT_COMPARED = {"result": "not_compared", "runs": None, "tested": None, "totals": None, "access": [], "groups": []}
+SOME_COVERAGE = '{"type": "changed_line_coverage", "status": "complete"}\n'
+
+
+def with_coverage(bundle_root):
+    write(bundle_root / "coverage.json", SOME_COVERAGE)
+    return Bundle(bundle_root)
+
+
+def status(value):
+    def edit(comparison):
+        comparison["investigation"]["status"] = value
+    return edit
+
+
+def no_requests(comparison):
+    # The comparer marks an investigation with an empty plan complete, and its behavior not compared.
+    comparison["behavior"] = {**NOT_COMPARED, "reason": "not compared: the plan holds no requests, so no behavior was observed"}
+
+
+def specification_not_compared(comparison):
+    comparison["specification"]["before_vs_after"]["result"] = "not_compared"
+
+
+def committed_not_compared(comparison):
+    comparison["specification"]["committed"]["after"]["result"] = "not_compared"
+
+
+def test_complete_evidence_may_go_to_a_model_and_be_evaluated(tmp_path):
+    bundle = with_coverage(make_bundle(tmp_path / "bundle"))
+    assert bundle_tools.evidence_problems(bundle) == []
+    assert bundle_tools.evidence_problems(bundle, complete=True) == []
+
+
+@pytest.mark.parametrize("edit, expected", [
+    (status("incomplete"), "the investigation is incomplete"),
+    (status("inconsistent"), "the investigation is inconsistent"),
+    (no_requests, "behavior was not compared (not compared: the plan holds no requests"),
+    (specification_not_compared, "specifications of before and after were not compared"),
+    (committed_not_compared, "committed specification of after"),
+])
+def test_an_evaluation_admits_only_complete_evidence_but_an_investigation_may_use_partial_evidence(tmp_path, edit, expected):
+    bundle = with_coverage(make_bundle(tmp_path / "bundle", edit_comparison=edit))
+    assert any(expected in problem for problem in bundle_tools.evidence_problems(bundle, complete=True))
+    assert bundle_tools.evidence_problems(bundle) == []  # partial evidence still reaches the agent
+
+
+@pytest.mark.parametrize("damage, expected", [
+    ("no-comparison", "comparison.json is missing"),
+    ("unreadable-comparison", "comparison.json is not readable"),
+    ("not-a-comparison", "not a comparison"),
+    ("unknown-status", "not a comparison"),
+    ("invalid", "the investigation is invalid"),
+])
+def test_evidence_that_is_missing_damaged_or_invalid_never_goes_to_a_model(tmp_path, damage, expected):
+    root = make_bundle(tmp_path / "bundle", edit_comparison=status("invalid") if damage == "invalid" else None)
+    if damage == "no-comparison":
+        (root / "comparison.json").unlink()
+    elif damage == "unreadable-comparison":
+        write(root / "comparison.json", '{"type": "comparison", "investig')
+    elif damage == "not-a-comparison":
+        write(root / "comparison.json", "[]\n")
+    elif damage == "unknown-status":
+        comparison = json.loads((root / "comparison.json").read_text(encoding="utf-8"))
+        comparison["investigation"]["status"] = "fine"
+        write(root / "comparison.json", json.dumps(comparison))
+    bundle = with_coverage(root)
+    for complete in (False, True):
+        problems = bundle_tools.evidence_problems(bundle, complete=complete)
+        assert any(expected in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize("name, content, expected", [
+    ("coverage.json", None, "coverage.json is missing"),
+    ("pr.md", None, "pr.md is missing"),
+    ("test-results.json", "{}\n", "test-results.json is not a list"),
+    ("observe/investigation.json", '{"type": "investig', "observe/investigation.json is not readable"),
+    ("observe/investigation.json", '{"type": "investigation", "status": "incomplete"}\n', "observe/investigation.json says"),
+    ("change.diff", b"\xff\xfe not text", "change.diff is not readable"),
+])
+def test_an_evaluation_needs_every_required_file_readable_and_consistent(tmp_path, name, content, expected):
+    root = make_bundle(tmp_path / "bundle")
+    write(root / "coverage.json", SOME_COVERAGE)
+    if content is None:
+        (root / name).unlink()
+    elif isinstance(content, bytes):
+        (root / name).write_bytes(content)
+    else:
+        write(root / name, content)
+    problems = bundle_tools.evidence_problems(Bundle(root), complete=True)
+    assert any(expected in problem for problem in problems), problems

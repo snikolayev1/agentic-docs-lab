@@ -107,7 +107,7 @@ def test_consistency_compares_the_trials_of_each_case():
     assert first["agreement"] == pytest.approx(2 / 3)
     # pairs: {a,b}-{a} 1/2, {a,b}-{a,b} 1, {a}-{a,b} 1/2
     assert first["location_overlap"] == pytest.approx((0.5 + 1 + 0.5) / 3)
-    assert result["consistency"]["case-002"] == {"trials": 1, "agreement": 1.0, "location_overlap": None}
+    assert result["consistency"]["case-002"] == {"trials": 1, "reports": 1, "agreement": 1.0, "location_overlap": None}
 
 
 def test_optional_locations_count_towards_consistency_and_no_report_is_an_empty_set():
@@ -125,6 +125,12 @@ def test_two_empty_location_sets_agree():
         record(scored(expected="no_change_detected", reported="no_change_detected", key_found=[]), trial=2),
     ]))
     assert result["consistency"]["case-001"]["location_overlap"] == 1.0
+
+
+def test_location_consistency_is_not_defined_when_no_trial_produced_a_report():
+    # Before the 4.1 corrections three trials without a report counted as perfectly consistent locations.
+    result = group(aggregate([record(scored(reported=None), trial=n) for n in (1, 2, 3)]))
+    assert result["consistency"]["case-001"] == {"trials": 3, "reports": 0, "agreement": 1.0, "location_overlap": None}
 
 
 def test_cost_time_and_tokens_are_summarized_and_missing_values_are_counted():

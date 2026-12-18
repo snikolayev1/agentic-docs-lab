@@ -97,11 +97,14 @@ def summarize(records: list[dict[str, str]]) -> str:
     return ", ".join(f"{count} {outcome}" for outcome, count in sorted(counts.items(), reverse=True))
 
 
-def build(case_id: str, destination: Path) -> dict[str, str]:
-    """Build the bundle for `case_id` in `destination`, replacing what is there."""
-    case_dir = CASES_DIR / case_id
-    if not re.fullmatch(r"case-\d{3}", case_id) or not case_dir.is_dir():
-        raise CaseError(f"no case called {case_id!r} in {CASES_DIR}")
+def build(case_id: str, destination: Path, cases_dir: Path = CASES_DIR) -> dict[str, str]:
+    """Build the bundle for `case_id` in `destination`, replacing what is there.
+
+    `cases_dir` is evals/cases for development cases, evals/holdout for holdout cases.
+    """
+    case_dir = Path(cases_dir) / case_id
+    if not re.fullmatch(r"(case|holdout)-\d{3}", case_id) or not case_dir.is_dir():
+        raise CaseError(f"no case called {case_id!r} in {Path(cases_dir).name}")
     commit = json.loads((case_dir / "case.json").read_text(encoding="utf-8"))["base_commit"]
     patch = case_dir / "change.patch"
 

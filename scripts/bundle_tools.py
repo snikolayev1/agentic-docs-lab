@@ -18,6 +18,16 @@ from pathlib import Path
 from changed_coverage import line_ranges
 
 OBSERVE = "observe"  # the supervisor's folder inside a prepared bundle
+# The files in observe/ that read_file opens: the planned runs, which the
+# comparison is made from and which reports quote, which lines ran, and the
+# plan's summary. The rest is the supervisor's own material: stored process
+# output, the dataset, the descriptions, the full plan and the two runs in
+# other orders. comparison.json summarizes it, and the observation tools reach
+# the observations with their file and line.
+OBSERVE_READABLE = {
+    f"{OBSERVE}/before/run-planned.jsonl", f"{OBSERVE}/after/run-planned.jsonl",
+    f"{OBSERVE}/before/lines.json", f"{OBSERVE}/after/lines.json", f"{OBSERVE}/plan-summary.txt",
+}
 # A bundle holding any of these is refused: the agent must never see answers.
 FORBIDDEN_FILES = {"answer.json", "case.json", "SCORING.md"}
 FORBIDDEN_FOLDERS = {"evals"}
@@ -201,6 +211,77 @@ class Bundle:
         return self._observations
 
 
+# --- Which evidence may go to a model ------------------------------------------------------------------------
+
+STATUSES = {"invalid", "incomplete", "incomparable", "inconsistent", "complete"}  # as scripts/compare_runs.py writes them
+COMPARED = {"differences_found", "no_differences_found"}
+COMMITTED_COMPARED = {"matches", "differs"}
+# What an evaluation needs in every bundle, and what each file must hold.
+REQUIRED_FILES = {"pr.md": "text", "change.diff": "text", "test-results.json": "list", "comparison.json": "object",
+                  "coverage.json": "object", f"{OBSERVE}/investigation.json": "object"}
+
+
+def section(value, name: str) -> dict:
+    found = value.get(name) if isinstance(value, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def evidence_problems(bundle: Bundle, complete: bool = False) -> list[str]:
+    """Why the bundle's evidence may not go to a model. Empty when it may.
+
+    Always refused: comparison.json missing, unreadable or of an unknown status, and an invalid
+    investigation, from which nothing may go to a model (design/comparer.md). With `complete`, as an
+    evaluation needs, every required file must also be readable, the investigation complete, and behavior
+    and both parts of the specification compared. Incomplete evidence is still evidence for an ordinary
+    investigation: the report rules forbid concluding from it that nothing changed, and the answer may be
+    a question for a human. Coverage is not judged here: a coverage gap is reported, not refused.
+    """
+    if not bundle.has("comparison.json"):
+        return ["comparison.json is missing: prepare the case with scripts/prepare_case.py"]
+    try:
+        comparison = json.loads(bundle.text("comparison.json"))
+    except (ToolError, ValueError):
+        return ["comparison.json is not readable JSON"]
+    status = section(comparison, "investigation").get("status")
+    if not isinstance(comparison, dict) or comparison.get("type") != "comparison" or status not in STATUSES:
+        return ["comparison.json is not a comparison with a known investigation status"]
+    if status == "invalid":
+        return ["the investigation is invalid, so nothing from it may go to a model"]
+    if not complete:
+        return []
+
+    problems, read = [], {}
+    for name, kind in REQUIRED_FILES.items():
+        if not bundle.has(name):
+            problems.append(f"{name} is missing")
+            continue
+        try:
+            read[name] = bundle.text(name) if kind == "text" else json.loads(bundle.text(name))
+        except (ToolError, ValueError):
+            problems.append(f"{name} is not readable")
+            continue
+        if kind == "list" and not isinstance(read[name], list):
+            problems.append(f"{name} is not a list")
+        elif kind == "object" and not isinstance(read[name], dict):
+            problems.append(f"{name} is not a JSON object")
+    if status != "complete":
+        problems.append(f"the investigation is {status}, not complete")
+    behavior = section(comparison, "behavior")
+    if behavior.get("result") not in COMPARED:
+        problems.append(f"behavior was not compared ({behavior.get('reason')})")
+    specification = section(comparison, "specification")
+    if section(specification, "before_vs_after").get("result") not in COMPARED:
+        problems.append("the specifications of before and after were not compared")
+    for version in ("before", "after"):
+        if section(section(specification, "committed"), version).get("result") not in COMMITTED_COMPARED:
+            problems.append(f"the committed specification of {version} was not compared with the one generated "
+                            "from its code")
+    observed = read.get(f"{OBSERVE}/investigation.json")
+    if isinstance(observed, dict) and observed.get("status") != status:
+        problems.append(f"{OBSERVE}/investigation.json says {observed.get('status')}, comparison.json says {status}")
+    return problems
+
+
 def json_spans(text: str, data, paths: dict) -> dict:
     """Find the lines each path occupies in `text`, the JSON file `data` was read from.
 
@@ -293,6 +374,10 @@ def excerpt(line: str, needle: str) -> str:
 
 def read_file(bundle: Bundle, path, start_line=1, end_line=None) -> str:
     name = bundle.file(path)
+    if name.startswith(OBSERVE + "/") and name not in OBSERVE_READABLE:
+        raise ToolError(f"read_file does not open {name}. In observe/ it opens only "
+                        + ", ".join(sorted(OBSERVE_READABLE)) + ". For an observation, use get_observation or "
+                        "get_behavior_group: they give its file and line in run-planned.jsonl.")
     lines = bundle.lines(name)
     count = len(lines)
     start = whole(1 if start_line is None else start_line, "start_line", 1)
@@ -737,6 +822,7 @@ def briefing(bundle: Bundle) -> str:
     parts.append("## Test results: test-results.json\n" + "\n".join(tests_section(bundle)))
     parts.append("## Files in the bundle\n"
                  "Read them with read_file and search them with search_files. The observe/ folder holds the raw "
-                 "observations: reach them with get_behavior_group and get_observation.\n"
+                 "observations: reach them with get_behavior_group and get_observation. In observe/, read_file "
+                 "opens only " + ", ".join(sorted(OBSERVE_READABLE)) + ".\n"
                  + "\n".join(bundle.files))
     return "\n\n".join(parts) + "\n"
