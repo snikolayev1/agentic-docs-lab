@@ -8,8 +8,11 @@ model), scripts/investigate.py runs the agent on it (the Claude API, which
 costs money), and scripts/score_report.py scores the report against the answer
 key. Each run goes into a new folder under work/runs/.
 
-Spending is added up from the run records in work/runs/. A run is not started
-if it could take the total past the milestone budget.
+Spending is counted by scripts/spending.py, in the same ledger as the
+evaluations: each scripts/investigate.py run reserves, is limited and settles
+there. Nothing is prepared while paid execution is off, and a case is not
+prepared unless the ledger would admit its run. This process never holds the
+spending lock while investigate.py runs.
 
 One run for each case shows that the workflow functions. It is not an
 evaluation result: a model's output varies from run to run.
@@ -24,25 +27,12 @@ from pathlib import Path
 import build_case
 import investigate
 import prepare_case
+import spending
 from score_report import label, score_run
 from drift_schema import Report
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = build_case.WORK_DIR / "runs"
-DEFAULT_BUDGET = 25.0
-
-
-def spent(runs: Path) -> float:
-    """The estimated cost of every run recorded under `runs`."""
-    total = 0.0
-    for record in sorted(Path(runs).glob("*/run.json")):
-        total += json.loads(record.read_text(encoding="utf-8")).get("cost_usd") or 0.0
-    return total
-
-
-def may_start(spent: float, per_run: float, total: float) -> bool:
-    """A run may cost up to `per_run`, so start it only if that still fits in `total`."""
-    return spent + per_run <= total + 1e-9
 
 
 def same_locations(first: dict, second: dict) -> dict:
@@ -78,15 +68,19 @@ def main(argv=None) -> int:
     parser.add_argument("cases", nargs="+", help="case IDs such as case-001")
     parser.add_argument("--reuse-prepared", action="store_true",
                         help="use an already prepared bundle in work/ instead of preparing it again")
-    parser.add_argument("--budget", type=float, default=DEFAULT_BUDGET, help="the milestone budget in USD")
     args = parser.parse_args(argv)
+    try:
+        spending.gate()  # before anything is prepared, read or locked
+    except spending.Refused as refused:
+        print(f"Refused: {refused}")
+        return 2
     settings = investigate.load_settings(investigate.DEFAULT_SETTINGS)
     results = {}
     for case in args.cases:
-        so_far = spent(RUNS)
-        if not may_start(so_far, settings["max_cost_usd"], args.budget):
-            print(f"Stopped before {case}: ${so_far:.2f} spent so far, and a run may cost up to "
-                  f"${settings['max_cost_usd']:.2f}, which could pass the ${args.budget:.2f} budget. Ask the owner.")
+        try:  # takes the lock and lets it go: investigate.py takes it again for its run
+            spending.preflight(ROOT, "demo", settings)
+        except spending.Refused as refused:
+            print(f"Stopped before {case}: {refused}")
             break
         bundle = build_case.WORK_DIR / case
         if not (args.reuse_prepared and (bundle / "comparison.json").exists()):
@@ -99,7 +93,7 @@ def main(argv=None) -> int:
                               cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         print(f"{case}: {(done.stdout.strip().splitlines() or [''])[-1]}", flush=True)
         if done.returncode == 2:
-            print("The agent refused its inputs, so no run was made. Stopping.")
+            print("The agent or the spending ledger refused the run, so nothing was sent. Stopping.")
             break
         result = score_run(output, build_case.CASES_DIR / case / "answer.json", bundle)
         (output / "score.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -118,7 +112,9 @@ def main(argv=None) -> int:
               f"{'identical' if compared['same'] else 'differ'}."
               + ("" if compared["same"] else f" Only in case-001: {compared['only_first']}. "
                  f"Only in case-004: {compared['only_second']}."))
-    print(f"\nEstimated spending recorded under work/runs: ${spent(RUNS):.2f} of ${args.budget:.2f}.")
+    counted = spending.summary(ROOT)
+    print(f"\nThe spending ledger counts ${counted['counted_usd']} of the ${counted['budget_usd']} project budget "
+          "(estimates from token counts; the Console shows what was billed).")
     return 0
 
 

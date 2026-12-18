@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 from agent_bundle import good_report, make_bundle, write
+from paid_helpers import KEY, enable, make_paid_root
 
 import investigate
+import spending
 from bundle_tools import Bundle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -211,14 +213,13 @@ def test_an_api_error_ends_the_run_and_its_message_is_kept_without_the_key(bundl
     assert API_KEY not in all_output_text(output)
 
 
-def test_an_api_error_quoting_the_key_does_not_print_it(bundle, tmp_path, capsys):
+def test_an_api_error_quoting_the_key_does_not_print_it(bundle, tmp_path, monkeypatch, capsys):
     output = tmp_path / "out"
-    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output),
-                             "--env-file", str(env_file(tmp_path))],
-                            client_factory=lambda key, settings: FakeClient(RuntimeError(f"denied for {key}")))
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output)],
+                            root=paid_root(tmp_path, monkeypatch), client=FakeClient(RuntimeError(f"denied for {KEY}")))
     printed = capsys.readouterr().out
     assert code == 1 and "api_error" in printed
-    assert API_KEY not in printed
+    assert KEY not in printed + all_output_text(output)
 
 
 def test_the_turn_limit_ends_the_run_after_a_warning(bundle, tmp_path, settings):
@@ -306,52 +307,44 @@ def test_no_output_names_where_the_bundle_is(bundle, tmp_path, settings):
 # --- The command line ------------------------------------------------------------------------------
 
 
-def env_file(tmp_path, line=f"ANTHROPIC_API_KEY={API_KEY}"):
-    path = tmp_path / "test.env"
-    path.write_text(f"# test only\n{line}\n", encoding="utf-8")
-    return path
+def paid_root(tmp_path, monkeypatch, **options) -> Path:
+    """Paid execution on, and a folder with a test ledger and a test key: the command's spending goes there."""
+    enable(monkeypatch)
+    return make_paid_root(tmp_path / "project", **options)
 
 
 def test_show_briefing_prints_what_the_model_would_receive_and_calls_nothing(bundle, tmp_path, capsys):
+    # Paid execution is off, as committed, and there is no ledger: showing the briefing needs neither.
     output = tmp_path / "out"
-    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output), "--show-briefing",
-                             "--env-file", str(tmp_path / "absent.env")])
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output), "--show-briefing"],
+                            root=tmp_path / "nowhere")
     assert code == 0
     assert "Reading items now requires the Clerk role." in capsys.readouterr().out
     assert not output.exists()
 
 
-def test_the_command_runs_with_the_key_from_the_env_file(bundle, tmp_path, capsys):
-    seen = {}
-
-    def factory(key, settings):
-        seen["key"] = key
-        return FakeClient(submit())
-
+def test_the_command_runs_through_the_spending_gate(bundle, tmp_path, monkeypatch, capsys):
     output = tmp_path / "out"
-    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output),
-                             "--env-file", str(env_file(tmp_path))], client_factory=factory)
-    assert code == 0 and seen["key"] == API_KEY
-    assert API_KEY not in all_output_text(output) + capsys.readouterr().out
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(output)],
+                            root=paid_root(tmp_path, monkeypatch), client=FakeClient(submit()))
+    assert code == 0
+    assert KEY not in all_output_text(output) + capsys.readouterr().out
     assert json.loads((output / "run.json").read_text(encoding="utf-8"))["status"] == "report_accepted"
 
 
-def test_the_command_exits_1_when_no_report_is_accepted(bundle, tmp_path):
-    code = investigate.main(["--bundle", str(bundle.root), "--output", str(tmp_path / "out"),
-                             "--env-file", str(env_file(tmp_path))],
-                            client_factory=lambda key, settings: FakeClient(reply(text(""), stop="refusal")))
+def test_the_command_exits_1_when_no_report_is_accepted(bundle, tmp_path, monkeypatch):
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(tmp_path / "out")],
+                            root=paid_root(tmp_path, monkeypatch), client=FakeClient(reply(text(""), stop="refusal")))
     assert code == 1
 
 
 @pytest.mark.parametrize("problem", ["no-key", "output-inside-bundle", "output-not-empty", "no-comparison",
                                      "answer-key-in-bundle", "no-bundle"])
-def test_the_command_refuses_bad_inputs_before_calling_the_api(bundle, tmp_path, capsys, problem):
+def test_the_command_refuses_bad_inputs_before_calling_the_api(bundle, tmp_path, monkeypatch, capsys, problem):
     output = tmp_path / "out"
-    env = env_file(tmp_path)
+    paid = paid_root(tmp_path, monkeypatch, key=None if problem == "no-key" else KEY)
     root = bundle.root
-    if problem == "no-key":
-        env = env_file(tmp_path, "OTHER=1")
-    elif problem == "output-inside-bundle":
+    if problem == "output-inside-bundle":
         output = root / "out"
     elif problem == "output-not-empty":
         write(output / "old.txt", "x")
@@ -362,15 +355,13 @@ def test_the_command_refuses_bad_inputs_before_calling_the_api(bundle, tmp_path,
     elif problem == "no-bundle":
         root = tmp_path / "nowhere"
 
-    def factory(key, settings):
-        raise AssertionError("the API must not be called")
-
-    code = investigate.main(["--bundle", str(root), "--output", str(output), "--env-file", str(env)],
-                            client_factory=factory)
-    assert code == 2
+    client = FakeClient()
+    code = investigate.main(["--bundle", str(root), "--output", str(output)], root=paid, client=client)
+    assert code == 2 and client.calls == []
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert printed["type"] == "failed" and printed["reason"]
     assert problem == "output-not-empty" or not output.exists() or not any(output.iterdir())
+    assert [entry["event"] for entry in spending.read_ledger(paid).entries] == ["open", "prices_checked"]
 
 
 # --- The prompt and the settings ----------------------------------------------------------------------
@@ -426,7 +417,7 @@ def incomplete_investigation(comparison):
 REFUSED = good_report(classification_evidence=[])  # breaks a report rule, so the check refuses it
 
 
-def test_an_invalid_investigation_never_reaches_the_model(tmp_path, settings, capsys):
+def test_an_invalid_investigation_never_reaches_the_model(tmp_path, settings, monkeypatch, capsys):
     # Before the 4.1 corrections the loop briefed the model on it (review probe B; design/comparer.md forbids it).
     bundle = Bundle(make_bundle(tmp_path / "bundle", edit_comparison=invalid_investigation))
     client = FakeClient(submit())
@@ -434,12 +425,10 @@ def test_an_invalid_investigation_never_reaches_the_model(tmp_path, settings, ca
         investigate.investigate(bundle, tmp_path / "out", settings, "PROMPT TEXT", client)
     assert client.calls == [] and not (tmp_path / "out").exists()
 
-    def factory(key, settings):
-        raise AssertionError("the API must not be called")
-
-    code = investigate.main(["--bundle", str(bundle.root), "--output", str(tmp_path / "out"),
-                             "--env-file", str(env_file(tmp_path))], client_factory=factory)
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(tmp_path / "out")],
+                            root=paid_root(tmp_path, monkeypatch), client=client)
     assert code == 2 and "invalid" in json.loads(capsys.readouterr().out.strip().splitlines()[-1])["reason"]
+    assert client.calls == []
 
 
 def test_incomplete_evidence_still_reaches_the_model(tmp_path, settings):
@@ -488,10 +477,6 @@ def test_every_model_that_answered_is_recorded(bundle, tmp_path, settings):
     assert record["served_models"] == ["another-model", "claude-opus-5-5"]
     assert [event["model"] for event in events(output) if event["event"] == "response"] == ["another-model", "claude-opus-5-5"]
 
-
-def test_the_default_client_takes_its_retry_count_from_the_caller():
-    client = investigate.default_client("sk-ant-not-a-real-key", {"request_timeout_seconds": 5}, max_retries=0)
-    assert client.max_retries == 0  # making a client sends nothing
 
 
 def test_an_output_file_is_replaced_whole_or_not_at_all(tmp_path, monkeypatch):

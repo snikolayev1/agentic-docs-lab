@@ -19,8 +19,14 @@ Outputs, in the output folder:
 
 The model's thinking is neither requested in readable form nor stored.
 
+Every request goes through scripts/spending.py, which refuses the run while paid
+execution is off, writes the run's reservation to the spending ledger before the
+first request, refuses any request that could take the run past its cap, and
+settles the run in the ledger at the end. This file never reads the key.
+
 Exit codes: 0 a report was accepted; 1 the run ended without one (run.json
-says why); 2 the inputs were refused and nothing was sent to the API.
+says why), or its settlement could not be written; 2 the inputs were refused,
+or the spending ledger refused the run, and nothing was sent to the API.
 """
 
 import argparse
@@ -29,17 +35,18 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import bundle_tools
+import spending
 from bundle_tools import Bundle, BundleError, ToolError
 from report_rules import check_report
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SETTINGS = ROOT / "agent" / "settings.json"
 DEFAULT_PROMPT = ROOT / "agent" / "prompt.md"
-DEFAULT_ENV = ROOT / ".env"
-KEY_NAME = "ANTHROPIC_API_KEY"
 SECRET_REMOVED = "[secret removed]"
 
 SETTINGS_KEYS = {
@@ -76,33 +83,16 @@ def load_settings(path) -> dict:
     return settings
 
 
-def read_api_key(env_file: Path) -> str | None:
-    """The key from a KEY=VALUE file. It is never printed or written anywhere."""
-    if not env_file.is_file():
-        return None
-    for line in env_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, value = line.split("=", 1)
-        if name.strip().removeprefix("export ").strip() == KEY_NAME:
-            return value.strip().strip("'\"") or None
-    return None
-
-
-def default_client(key: str, settings: dict, max_retries: int = 2):
-    """The SDK client. Its own retries are requests this loop never sees; an evaluation turns them off."""
-    import anthropic
-
-    return anthropic.Anthropic(api_key=key, max_retries=max_retries, timeout=settings["request_timeout_seconds"])
-
-
 def count(value) -> int:
     return int(value or 0)
 
 
-def turn_cost(usage: dict, prices: dict) -> float:
-    return sum(usage[kind] * prices[kind] for kind in PRICE_KEYS) / 1_000_000
+MICRO = Decimal("0.000001")
+
+
+def dollars(value: Decimal) -> float:
+    """An exact estimate, rounded to a millionth of a dollar for the records."""
+    return float(value.quantize(MICRO))
 
 
 def block_record(block) -> dict:
@@ -156,7 +146,8 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
     if problems:
         raise Refused("the evidence may not go to a model: " + "; ".join(problems))
     output = Path(output)
-    prices = settings["prices_usd_per_million_tokens"]
+    prices = spending.price_table(settings)["prices"]
+    cap = spending.decimal(settings["max_cost_usd"])
     comparison = bundle.comparison()
     briefing = bundle_tools.briefing(bundle)
     trace = [{"event": "briefing", "text": briefing}]
@@ -171,7 +162,7 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
     }
 
     usage = dict.fromkeys(("input", "output", "cache_write", "cache_read"), 0)
-    cost, turns, reminders, warned = 0.0, 0, 0, False
+    cost, turns, reminders, warned = Decimal(0), 0, 0, False
     status = reason = limit = report = served_by = None
     attempts, tool_calls, served_models = [], {}, []
     # Sent but not answered means the request may have been charged with no usage to show for it.
@@ -190,10 +181,19 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
         requests["sent"] += 1
         try:
             response = client.messages.create(**base, messages=messages)
+        except spending.NotSent as refused:  # refused before sending: this turn never happened
+            turns -= 1
+            requests["sent"] -= 1
+            if isinstance(refused, spending.OverRunLimit):
+                stop("budget_exhausted", str(refused), "cost")
+            else:
+                stop("invalid", str(refused))
+            break
         except Exception as error:  # every API or network failure ends the run the same way
             stop("api_error", f"{type(error).__name__}: {error}")
             break
         requests["answered"] += 1
+        predicted = getattr(client, "last_request", None)  # the spending gate's prediction for this request
         content = list(get(response, "content") or [])
         stop_reason = get(response, "stop_reason")
         model = get(response, "model")
@@ -206,11 +206,15 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
                      "cache_read": count(get(reported, "cache_read_input_tokens"))}
         for kind in usage:
             usage[kind] += this_turn[kind]
-        spent = turn_cost(this_turn, prices)
+        spent = spending.estimated_cost(this_turn, prices)
         cost += spent
-        trace.append({"event": "response", "turn": turns, "model": model, "stop_reason": stop_reason,
-                      "content": [block_record(block) for block in content],
-                      "usage": this_turn, "cost_usd": round(spent, 6), "total_cost_usd": round(cost, 6)})
+        event = {"event": "response", "turn": turns, "model": model, "stop_reason": stop_reason,
+                 "content": [block_record(block) for block in content],
+                 "usage": this_turn, "cost_usd": dollars(spent), "total_cost_usd": dollars(cost)}
+        if isinstance(predicted, dict):
+            event["predicted"] = {key: predicted[key] for key in ("input_bound_tokens", "max_tokens", "predicted_max_usd")
+                                  if key in predicted}
+        trace.append(event)
         messages.append({"role": "assistant", "content": content})
 
         if stop_reason == "refusal":
@@ -280,7 +284,7 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
                 break
 
         size = sum(this_turn.values())
-        if cost >= settings["max_cost_usd"]:
+        if cost >= cap:
             stop("budget_exhausted", f"the estimated cost reached the limit of ${settings['max_cost_usd']:.2f}", "cost")
             break
         if size >= settings["max_conversation_tokens"]:
@@ -289,7 +293,7 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
             break
         fraction = settings["warn_at_fraction"]
         close = [which for which, used, most in [("turns", turns, settings["max_turns"]),
-                                                 ("cost", cost, settings["max_cost_usd"]),
+                                                 ("cost", float(cost), settings["max_cost_usd"]),
                                                  ("conversation size", size, settings["max_conversation_tokens"])]
                  if used >= fraction * most]
         if close and not warned:
@@ -316,8 +320,9 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
         "turns": turns,
         "tool_calls": tool_calls,
         "usage": usage,
-        "cost_usd": round(cost, 6),
-        "cost_note": "Estimated from the API's token counts and the prices in the settings.",
+        "cost_usd": dollars(cost),
+        "cost_note": ("Estimated from the API's token counts and the prices in the settings. The bill can differ: "
+                      "only the Console shows what was charged."),
         "report_attempts": attempts,
         "examined": examined.record(bundle),
         "settings": settings,
@@ -458,13 +463,23 @@ def check_output(output: Path, bundle: Bundle) -> Path:
     return resolved
 
 
-def main(argv=None, client_factory=None) -> int:
+def run_key(output: Path) -> str:
+    """The run's key in the spending ledger: the output folder's name and the time, so it is never reused."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", output.name)[:80] or "run"
+    return f"investigate/{name}/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}"
+
+
+def failed(stage: str, reason: str) -> None:
+    print(json.dumps({"type": "failed", "stage": stage, "reason": reason}))
+
+
+def main(argv=None, root=ROOT, client=None) -> int:
+    """`root` holds the spending ledger and the key. `client` replaces the API client, in tests only."""
     parser = argparse.ArgumentParser(description="Run the agent on one prepared case bundle.")
     parser.add_argument("--bundle", required=True, help="a bundle prepared by scripts/prepare_case.py")
     parser.add_argument("--output", required=True, help="a new or empty folder outside the bundle")
     parser.add_argument("--settings", default=str(DEFAULT_SETTINGS))
     parser.add_argument("--prompt", default=str(DEFAULT_PROMPT))
-    parser.add_argument("--env-file", default=str(DEFAULT_ENV), help=f"the file holding {KEY_NAME}")
     parser.add_argument("--show-briefing", action="store_true",
                         help="print the model's first message and stop, without calling the API")
     args = parser.parse_args(argv)
@@ -478,16 +493,22 @@ def main(argv=None, client_factory=None) -> int:
         if args.show_briefing:
             sys.stdout.write(bundle_tools.briefing(bundle))
             return 0
+        spending.gate()  # before the key, the lock or the output folder is touched
         output = check_output(Path(args.output), bundle)
-        key = read_api_key(Path(args.env_file))
-        if not key:
-            raise Refused(f"no {KEY_NAME} in the env file. Put your key in .env (see .env.example)")
-    except (Refused, BundleError, ToolError, OSError, ValueError) as error:
-        message = str(error) if isinstance(error, (Refused, BundleError, ToolError)) else type(error).__name__
-        print(json.dumps({"type": "failed", "stage": "checking_inputs", "reason": message}))
+    except (Refused, spending.Refused, BundleError, ToolError, OSError, ValueError) as error:
+        known = (Refused, spending.Refused, BundleError, ToolError)
+        failed("checking_inputs", str(error) if isinstance(error, known) else type(error).__name__)
         return 2
-    client = (client_factory or default_client)(key, settings)
-    record = investigate(bundle, output, settings, prompt, client, secrets=(key,))
+    try:
+        with spending.paid_run(root, run=run_key(output), split="demo", purpose="scripts/investigate.py",
+                               settings=settings, client=client) as session:
+            record = investigate(bundle, output, settings, prompt, session, secrets=session.secrets)
+    except spending.Refused as error:  # raised before the run could send anything
+        failed("checking_inputs", str(error))
+        return 2
+    except spending.SettleFailed as error:
+        failed("settling", str(error))
+        return 1
     print(json.dumps({"type": "agent_run", "status": record["status"], "reason": record["reason"],
                       "turns": record["turns"], "cost_usd": record["cost_usd"], "output": output.name}))
     return 0 if record["status"] == "report_accepted" else 1

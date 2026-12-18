@@ -1,9 +1,11 @@
 """The evaluation harness: layout, manifest, trials, resume, budget, splits, scoring and export.
 
-No test here calls the Claude API. Methods are stand-ins, and the one test of
-the real agent method drives it with a scripted client. Each test works in a
+No test here calls the Claude API. Methods are stand-ins, and the tests of
+the real agent method drive it with a scripted client. Each test works in a
 small Git repository of its own, holding copies of the files the manifest
-hashes, so the clean-tree check and the commit are real.
+hashes, so the clean-tree check and the commit are real. Paid execution is
+turned on for each test, with a spending ledger in that repository's .git:
+paid stand-ins spend through the real gate, priced as the settings say.
 """
 
 import hashlib
@@ -12,14 +14,17 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from agent_bundle import good_report, make_bundle, write
+from paid_helpers import KEY, SETTINGS, Meter, Scripted, answer, enable, make_paid_root, spend
 from test_investigate import FakeClient, reply, submit, text
 
-import investigate
 import run_eval
+import spending
 from run_eval import Harness, Method, Refused
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +65,23 @@ def project(tmp_path) -> Path:
     git(root, "config", "user.name", "Test")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "start")
-    return root
+    return make_paid_root(root)  # .env is ignored and the ledger is in .git: the tree stays clean
+
+
+@pytest.fixture(autouse=True)
+def paid_execution(monkeypatch):
+    """On for these tests, whose paid methods are stand-ins; test_paid_methods_are_refused_while_paid_execution_is_off
+    checks the committed default."""
+    enable(monkeypatch)
+
+
+def development_budget(monkeypatch, dollars) -> None:
+    """Leave the development split `dollars` of the project budget. The holdout reserve stays as committed."""
+    monkeypatch.setattr(spending, "PROJECT_BUDGET_USD", Decimal(str(dollars)) + spending.HOLDOUT_RESERVE_USD)
+
+
+def counted(project) -> Decimal:
+    return Decimal(spending.summary(project)["counted_usd"])
 
 
 class Prepared:
@@ -85,18 +106,28 @@ class Prepared:
             write(Path(destination) / name, content)
 
 
+SAME = object()
+
+
 def fake(name="agent", *, cost=0.5, paid=True, check_rules=False, report=None, fail=None, secret=None, leak=False,
-         status="report_accepted", trace=None):
+         status="report_accepted", trace=None, recorded=SAME):
+    """A stand-in method. A paid one spends `cost` through its session, in one request; its run.json says it spent
+    `recorded` (by default, `cost`)."""
     calls = []
 
-    def run(bundle: Path, output: Path):
+    def run(bundle: Path, output: Path, session):
         calls.append((bundle.name, output.parent.name, output.name))
         output.mkdir(parents=True, exist_ok=True)
         if fail:
             raise fail
+        if paid and cost:
+            spend(session, cost)
         record = {"type": "fake_run", "status": status, "reason": None,
                   "report_attempts": [{"accepted": status == "report_accepted", "problems": []}], "turns": 1,
-                  "usage": {"input": 10, "output": 5, "cache_write": 0, "cache_read": 0}, "cost_usd": cost}
+                  "usage": {"input": 10, "output": 5, "cache_write": 0, "cache_read": 0},
+                  "cost_usd": cost if recorded is SAME else recorded}
+        if paid:
+            record["api_requests"] = {"sent": session.sent, "answered": session.answered}
         write(output / "run.json", json.dumps(record) + "\n")
         if trace is not None:
             write(output / "trace.jsonl", trace)
@@ -108,16 +139,14 @@ def fake(name="agent", *, cost=0.5, paid=True, check_rules=False, report=None, f
         write(output / "report.json", json.dumps(written) + "\n")
 
     method = Method(name=name, run=run, paid=paid, max_cost_usd=2.0 if paid else 0.0, check_rules=check_rules,
-                    config={"model": "fake-model", "effort": "high"}, secrets=(secret,) if secret else ())
+                    config={"model": "fake-model", "effort": "high"}, secrets=(secret,) if secret else (),
+                    settings=SETTINGS if paid else None, client=Meter if paid else None)
     method.calls = calls
     return method
 
 
-def harness(project, *methods, prepare=None, budget=40.0):
-    # Paid execution is off by default until 4.2. These tests turn it on to check the logic with stand-ins
-    # that cost nothing; test_paid_methods_are_refused_until_milestone_4_2_enables_them checks the default.
-    return Harness(root=project, methods={m.name: m for m in methods}, prepare=prepare or Prepared(), budget=budget,
-                   paid_execution=True)
+def harness(project, *methods, prepare=None):
+    return Harness(root=project, methods={m.name: m for m in methods}, prepare=prepare or Prepared())
 
 
 def evaluation_dir(project, split="development", name="dev-1") -> Path:
@@ -234,30 +263,205 @@ def test_ignored_runtime_files_do_not_make_the_tree_dirty(project):
     assert harness(project, fake()).run("development", "dev-1", ["agent"], ["case-001"], 1)["status"] == "finished"
 
 
-def test_resuming_repeats_no_finished_trial_and_prepares_nothing_again(project):
-    agent, prepare = fake(cost=2.0), Prepared()
-    # Each trial costs its whole $2 cap, so a $4 budget stops the run after two of four.
-    first = harness(project, agent, prepare=prepare, budget=4.0).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
+def test_resuming_repeats_no_finished_trial_and_prepares_nothing_again(project, monkeypatch):
+    agent, prepare = fake(cost=1.5), Prepared()
+    # A trial is admitted only if its whole $2 cap fits: with $4, the third would not (1.5 + 1.5 + 2 > 4).
+    development_budget(monkeypatch, 4.0)
+    first = harness(project, agent, prepare=prepare).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
     assert first["status"] == "stopped_for_budget" and first["ran"] == 2
-    second = harness(project, agent, prepare=prepare, budget=40.0).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
+    development_budget(monkeypatch, 24.0)
+    second = harness(project, agent, prepare=prepare).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
     assert second == {**second, "status": "finished", "ran": 2, "skipped": 2}
     assert len(agent.calls) == 4 and len(set(agent.calls)) == 4
     assert len(prepare.calls) == 2
 
 
-def test_an_interrupted_trial_is_not_run_again_and_counts_at_the_cap(project):
+def die(*arguments, **options):
+    raise KeyboardInterrupt  # the process stops here, as if it were killed
+
+
+def test_a_trial_stopped_before_its_run_settled_is_never_run_again_and_counts_its_cap(project, monkeypatch):
     agent = fake()
-    h = harness(project, agent)
-    h.run("development", "dev-1", ["agent"], ["case-001"], 1)
-    folder = evaluation_dir(project) / "trials/agent/case-001/trial-1"
-    trial = json.loads((folder / "trial.json").read_text(encoding="utf-8"))
-    (folder / "run.json").unlink()
-    (folder / "report.json").unlink()
-    write(folder / "trial.json", json.dumps({**trial, "status": "started"}) + "\n")  # as if the process died
+    with monkeypatch.context() as patched:  # its request was sent and answered; the settlement is never written
+        patched.setattr(spending.Session, "settle", die)
+        with pytest.raises(KeyboardInterrupt):
+            harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    assert trial_record(project)["status"] == "started" and counted(project) == 2  # an open run counts its cap
     result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
     assert result["status"] == "stopped" and result["ran"] == 0 and len(agent.calls) == 1
-    assert json.loads((folder / "trial.json").read_text(encoding="utf-8"))["status"] == "interrupted"
-    assert run_eval.spent(project / "work" / "evaluations") == pytest.approx(2.0)
+    trial = trial_record(project)
+    assert trial["status"] == "interrupted" and trial["ledger"]["settle_seq"] is None
+    assert Decimal(trial["ledger"]["counted_usd"]) == 2 == counted(project)
+    aggregate = harness(project, agent).score("development", "dev-1")
+    assert aggregate["groups"][0]["no_report"] == 1
+
+
+def test_a_settled_run_whose_trial_record_was_not_written_is_reconciled_not_sent_again(project, monkeypatch):
+    agent = fake(cost=0.5)
+    real = run_eval.write_json
+
+    def dies_before_the_final_record(path, value):
+        if path.name == "trial.json" and value.get("status") != "started":
+            die()
+        real(path, value)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run_eval, "write_json", dies_before_the_final_record)
+        with pytest.raises(KeyboardInterrupt):
+            harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    entries = ledger_entries(project)
+    assert [entry["event"] for entry in entries][-2:] == ["reserve", "settle"]
+    assert trial_record(project)["status"] == "started"
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    assert result["status"] == "stopped" and result["ran"] == 0 and len(agent.calls) == 1
+    trial = trial_record(project)
+    assert trial["status"] == "interrupted" and trial["ledger"]["settle_seq"] == entries[-1]["seq"]
+    assert Decimal(trial["ledger"]["counted_usd"]) == Decimal("0.5") == counted(project)
+    assert ledger_entries(project) == entries  # nothing reserved or sent again
+
+
+def ledger_entries(project) -> list:
+    return spending.read_ledger(project).entries
+
+
+def test_every_command_is_refused_while_another_process_holds_the_spending_lock(project):
+    # One evaluation process at a time: two could otherwise both pass admission, or both take the same trial.
+    from test_spending import HOLD_LOCK, SCRIPTS
+
+    holder = subprocess.Popen([sys.executable, "-c", HOLD_LOCK, str(SCRIPTS), str(project)], stdout=subprocess.PIPE,
+                              text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        agent, other = fake(), fake("other", paid=False)  # an unpaid method is held back too: the lock is per process
+        h = harness(project, agent, other)
+        for command in (lambda: h.run("development", "dev-1", ["other"], ["case-001"], 1),
+                        lambda: h.run("development", "dev-1", ["agent"], ["case-001"], 1),
+                        lambda: h.score("development", "dev-1"), lambda: h.verify("development", "dev-1"),
+                        lambda: h.export("development", "dev-1")):
+            with pytest.raises(spending.Busy):
+                command()
+        assert agent.calls == other.calls == [] and not evaluation_dir(project).exists()
+    finally:
+        holder.kill()
+        holder.wait(timeout=30)
+
+
+HARNESS_KILL = r"""
+import os, sys
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import paid_helpers, run_eval, spending
+from test_run_eval import Prepared, fake
+
+spending.PAID_EXECUTION = True
+spending.PROVIDER_LIMIT_DECISION = "tests: no provider limit"
+point, agent = sys.argv[4], fake()
+real = run_eval.write_json
+
+def die(*arguments, **options):
+    os._exit(9)  # killed, with no clean-up of any kind
+
+def write_json(path, value):
+    if point == "after-settle" and path.name == "trial.json" and value.get("status") != "started":
+        die()  # the run has settled, and the trial's final record is never written
+    real(path, value)
+
+run_eval.write_json = write_json
+if point == "before-request":
+    agent.run = die  # the trial's record says started; nothing has been reserved or sent
+elif point == "in-flight":
+    paid_helpers.Meter.create = die  # the reservation is on disk and the request has gone out; no answer comes back
+run_eval.Harness(root=sys.argv[3], methods={"agent": agent}, prepare=Prepared()).run(
+    "development", "dev-1", ["agent"], ["case-001"], 1)
+"""
+
+
+@pytest.mark.parametrize("point, events, counts", [
+    ("before-request", [], "0"),            # nothing was reserved, so nothing can have been sent
+    ("in-flight", ["reserve"], "2.00"),     # the run stays open at its whole cap
+    ("after-settle", ["reserve", "settle"], "0.5"),
+])
+def test_a_harness_killed_at_any_point_is_resumed_without_sending_again(project, tmp_path, point, events, counts):
+    start = len(ledger_entries(project))
+    script = tmp_path / "kill_harness.py"
+    script.write_text(HARNESS_KILL, encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script), str(ROOT / "scripts"), str(ROOT / "tests"), str(project),
+                           point], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 9, done.stderr[-3000:]
+    entries = ledger_entries(project)
+    assert [entry["event"] for entry in entries[start:]] == events
+    assert trial_record(project)["status"] == "started" and counted(project) == Decimal(counts)
+    agent = fake()
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)  # the lock was freed
+    assert result["status"] == "stopped" and result["ran"] == 0 and agent.calls == []
+    trial = trial_record(project)
+    assert trial["status"] == "interrupted" and ledger_entries(project) == entries
+    if events:
+        assert trial["ledger"]["reserve_seq"] == entries[start]["seq"]
+        assert trial["ledger"]["settle_seq"] == (entries[-1]["seq"] if "settle" in events else None)
+        assert Decimal(trial["ledger"]["counted_usd"]) == Decimal(counts)
+    else:
+        assert trial["ledger"] is None
+    assert harness(project, agent).score("development", "dev-1")["groups"][0]["no_report"] == 1
+
+
+HARNESS_PAUSE = r"""
+import sys
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import run_eval, spending
+from test_run_eval import Prepared, fake
+
+spending.PAID_EXECUTION = True
+spending.PROVIDER_LIMIT_DECISION = "tests: no provider limit"
+agent = fake()
+real = agent.run
+
+def run(bundle, output, session):
+    print("inside", flush=True)
+    sys.stdin.readline()  # the parent's own harness tries the same evaluation meanwhile
+    real(bundle, output, session)
+
+agent.run = run
+result = run_eval.Harness(root=sys.argv[3], methods={"agent": agent}, prepare=Prepared()).run(
+    "development", "dev-1", ["agent"], ["case-001"], 1)
+print(result["status"], flush=True)
+"""
+
+
+def test_two_harnesses_on_one_evaluation_run_its_trial_once(project, tmp_path, capsys):
+    script = tmp_path / "pause_harness.py"
+    script.write_text(HARNESS_PAUSE, encoding="utf-8")
+    first = subprocess.Popen([sys.executable, str(script), str(ROOT / "scripts"), str(ROOT / "tests"), str(project)],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert first.stdout.readline().strip() == "inside"  # the first harness holds the lock, inside the trial
+        before = sorted(path for path in project.rglob("*") if ".git" not in path.parts)
+        code = run_eval.main(["run", "--split", "development", "--evaluation", "dev-1", "--methods", "agent",
+                              "--cases", "case-001", "--trials", "1"], root=project)
+        said = json.loads(capsys.readouterr().out)
+        assert code == 2 and said == {"type": "refused", "reason": spending.BUSY}
+        assert sorted(path for path in project.rglob("*") if ".git" not in path.parts) == before
+        out, err = first.communicate("go\n", timeout=300)
+        assert first.returncode == 0 and out.strip() == "finished", err[-3000:]
+    finally:
+        if first.poll() is None:
+            first.kill()
+            first.wait(timeout=30)
+    events = [(entry["event"], entry.get("run")) for entry in ledger_entries(project)][-2:]
+    key = run_eval.ledger_key("development", "dev-1", "agent", "case-001", 1)
+    assert events == [("reserve", key), ("settle", key)] and ledger_entries(project)[-1]["requests_sent"] == 1
+    assert trial_record(project)["status"] == "finished"
+
+
+def test_deleting_the_evaluations_folder_changes_no_total_and_starts_no_trial_again(project):
+    agent = fake(cost=0.5)
+    harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    entries = ledger_entries(project)
+    shutil.rmtree(project / "work")  # everything the harness wrote outside .git
+    assert counted(project) == Decimal("0.5")
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    assert result["status"] == "stopped" and "already holds a run for agent/case-001/trial-1" in result["reason"]
+    assert len(agent.calls) == 1 and ledger_entries(project) == entries
+    assert not (evaluation_dir(project) / "trials").exists()  # no record of a trial that never started
 
 
 def test_a_changed_bundle_is_refused_on_resume(project):
@@ -288,20 +492,26 @@ def test_a_different_method_configuration_is_refused_on_resume(project):
 # --- Budget -------------------------------------------------------------------------------------------
 
 
-def test_a_paid_trial_starts_only_if_its_cap_still_fits_in_the_budget(project):
+def test_a_paid_trial_starts_only_if_its_cap_still_fits_in_the_budget(project, monkeypatch):
+    development_budget(monkeypatch, 3.0)
     agent = fake(cost=0.5)
-    result = harness(project, agent, budget=3.0).run("development", "dev-1", ["agent"], ["case-001"], 3)
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 3)
     # 0.5 spent after one; 0.5 + 2.0 fits; 1.0 + 2.0 fits; three trials, $1.50.
     assert result["ran"] == 3
-    result = harness(project, fake(cost=0.5), budget=3.0).run("development", "dev-2", ["agent"], ["case-001"], 1)
+    result = harness(project, fake(cost=0.5)).run("development", "dev-2", ["agent"], ["case-001"], 1)
     assert result["status"] == "stopped_for_budget" and result["ran"] == 0  # 1.5 + 2.0 > 3.0
+    assert "budget" in result["reason"] and not (evaluation_dir(project, name="dev-2") / "trials").exists()
 
 
 def test_spending_counts_every_evaluation_in_both_splits(project):
     harness(project, fake(cost=1.25)).run("development", "dev-1", ["agent"], ["case-001"], 1)
     git(project, "tag", "phase-4-freeze")
     harness(project, fake(cost=1.0)).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
-    assert run_eval.spent(project / "work" / "evaluations") == pytest.approx(2.25)
+    assert counted(project) == Decimal("2.25")
+    runs = spending.read_ledger(project).state.runs
+    assert {key: run["split"] for key, run in runs.items()} == {
+        "eval/development/dev-1/agent/case-001/trial-1": "development",
+        "eval/holdout/hold-1/agent/holdout-001/trial-1": "holdout"}
 
 
 def test_a_method_whose_cap_is_over_two_dollars_is_refused(project):
@@ -311,8 +521,9 @@ def test_a_method_whose_cap_is_over_two_dollars_is_refused(project):
         harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
 
 
-def test_unpaid_methods_run_whatever_the_budget(project):
-    result = harness(project, fake("other", paid=False, cost=0.0), budget=0.0).run(
+def test_unpaid_methods_run_whatever_the_budget(project, monkeypatch):
+    development_budget(monkeypatch, 0)
+    result = harness(project, fake("other", paid=False, cost=0.0)).run(
         "development", "dev-1", ["other"], ["case-001"], 2)
     assert result["ran"] == 2
 
@@ -366,8 +577,9 @@ def test_scoring_reads_keys_from_the_evaluations_own_split(project):
 # --- Scoring -----------------------------------------------------------------------------------------------
 
 
-def test_an_evaluation_with_trials_still_to_run_is_not_scored(project):
-    harness(project, fake(cost=2.0), budget=2.0).run("development", "dev-1", ["agent"], ["case-001"], 2)
+def test_an_evaluation_with_trials_still_to_run_is_not_scored(project, monkeypatch):
+    development_budget(monkeypatch, 2.0)
+    harness(project, fake(cost=1.5)).run("development", "dev-1", ["agent"], ["case-001"], 2)
     with pytest.raises(Refused, match="resume"):
         harness(project, fake()).score("development", "dev-1")
     assert not (evaluation_dir(project) / "aggregate.json").exists()
@@ -434,7 +646,8 @@ def test_export_copies_the_committable_record_and_hashes_the_traces(project):
     h.score("development", "dev-1")
     h.export("development", "dev-1", destination)
     exported = sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*") if p.is_file())
-    assert exported == ["aggregate.json", "manifest.json", "scoring.json", "traces.json",
+    assert exported == ["aggregate.json", "manifest.json", "scoring.json", "spending.json", "spending.jsonl",
+                        "traces.json",
                         "trials/agent/case-001/trial-1/report.json", "trials/agent/case-001/trial-1/run.json",
                         "trials/agent/case-001/trial-1/score.json", "trials/agent/case-001/trial-1/trial.json"]
     traces = json.loads((destination / "traces.json").read_text(encoding="utf-8"))
@@ -456,32 +669,33 @@ def test_export_refuses_a_trial_without_its_score(project):
 # --- The real agent method, with a scripted client ------------------------------------------------------------
 
 
-def test_the_agent_method_runs_investigate_and_keeps_the_key_out(project, tmp_path):
-    env = tmp_path / "secret.env"
-    env.write_text(f"ANTHROPIC_API_KEY={API_KEY}\n", encoding="utf-8")
+def test_the_agent_method_runs_investigate_through_the_ledger_and_keeps_the_key_out(project):
     clients = []
 
-    def client_factory(key, settings):
-        assert key == API_KEY
+    def client():
         clients.append(FakeClient(submit()))
         return clients[-1]
 
-    method = run_eval.agent_method(project, env_file=env, client_factory=client_factory)
+    method = run_eval.agent_method(project, client=client)
     assert method.paid and method.max_cost_usd == 2.0 and method.check_rules is False
-    assert method.config["model"] == "claude-opus-5-5" and "prompt_sha256" in method.config
-    Harness(root=project, methods={"agent": method}, prepare=Prepared(), paid_execution=True).run(
+    assert method.settings["model"] == method.config["model"] == "claude-opus-5-5" and "prompt_sha256" in method.config
+    Harness(root=project, methods={"agent": method}, prepare=Prepared()).run(
         "development", "dev-1", ["agent"], ["case-001"], 1)
     folder = evaluation_dir(project)
     run = json.loads((folder / "trials/agent/case-001/trial-1/run.json").read_text(encoding="utf-8"))
     assert run["status"] == "report_accepted" and len(clients) == 1
-    assert API_KEY not in every_file_text(folder)
+    settle = ledger_entries(project)[-1]
+    assert settle["event"] == "settle" and trial_record(project)["ledger"]["settle_seq"] == settle["seq"]
+    assert Decimal(str(run["cost_usd"])) == Decimal(settle["estimated_cost_usd"]).quantize(Decimal("0.000001"))
+    assert KEY not in every_file_text(folder) and all(KEY not in json.dumps(call) for call in clients[0].calls)
 
 
-def test_the_agent_method_without_a_key_is_refused_before_anything_starts(project, tmp_path):
-    env = tmp_path / "empty.env"
-    env.write_text("", encoding="utf-8")
-    with pytest.raises(Refused, match="ANTHROPIC_API_KEY"):
-        run_eval.agent_method(project, env_file=env)
+def test_a_paid_evaluation_without_a_key_is_refused_before_anything_starts(project):
+    (project / ".env").write_text("", encoding="utf-8")
+    agent = fake()
+    with pytest.raises(Refused, match=spending.KEY_NAME):
+        harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    assert agent.calls == [] and not evaluation_dir(project).exists()
 
 
 def test_the_command_line_refuses_an_unknown_method_with_exit_2(project, capsys):
@@ -505,100 +719,107 @@ def trial_record(project, case="case-001", number=1, method="agent") -> dict:
     return read(evaluation_dir(project) / "trials" / method / case / f"trial-{number}" / "trial.json")
 
 
-def scripted_agent(project, tmp_path, *scripts):
+def scripted_agent(project, *scripts):
     """The real agent method, its client replaced by one scripted client per trial."""
-    env = tmp_path / "secret.env"
-    env.write_text(f"ANTHROPIC_API_KEY={API_KEY}\n", encoding="utf-8")
     scripts, clients = list(scripts), []
 
-    def factory(key, settings):
+    def client():
         clients.append(FakeClient(*scripts.pop(0)))
         return clients[-1]
 
-    method = run_eval.agent_method(project, env_file=env, client_factory=factory)
+    method = run_eval.agent_method(project, client=client)
     method.clients = clients
     return method
 
 
 def agent_harness(project, method):
-    return Harness(root=project, methods={"agent": method}, prepare=Prepared(), paid_execution=True)
+    return Harness(root=project, methods={"agent": method}, prepare=Prepared())
 
 
-def test_paid_methods_are_refused_until_milestone_4_2_enables_them(project, monkeypatch, capsys):
-    assert run_eval.PAID_EXECUTION is False
+def test_paid_methods_are_refused_while_paid_execution_is_off(project, monkeypatch, capsys):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)  # as committed: test_spending checks that
     agent = fake()
-    with pytest.raises(Refused, match="4.2"):
+    with pytest.raises(Refused, match="PAID_EXECUTION"):
         Harness(root=project, methods={"agent": agent}, prepare=Prepared()).run("development", "dev-1", ["agent"], ["case-001"], 1)
     assert agent.calls == [] and not evaluation_dir(project).exists()
 
-    def read_key(*arguments, **options):
-        raise AssertionError("the key must not be read")
+    def read_the_agent(*arguments, **options):
+        raise AssertionError("nothing of the agent may be read")
 
-    monkeypatch.setattr(run_eval, "agent_method", read_key)
+    monkeypatch.setattr(run_eval, "agent_method", read_the_agent)
+    monkeypatch.setattr(spending, "_read_key", read_the_agent)
     assert run_eval.main(RUN_ARGS, root=project) == 2
-    assert "4.2" in json.loads(capsys.readouterr().out)["reason"]
+    assert "PAID_EXECUTION" in json.loads(capsys.readouterr().out)["reason"]
 
 
-def test_unpaid_methods_run_while_paid_execution_is_disabled(project):
+def test_unpaid_methods_run_while_paid_execution_is_disabled(project, monkeypatch):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)
     other = fake("other", paid=False, cost=0.0)
     result = Harness(root=project, methods={"other": other}, prepare=Prepared()).run(
         "development", "dev-1", ["other"], ["case-001"], 1)
     assert result["status"] == "finished" and len(other.calls) == 1
 
 
-def test_the_evaluation_client_never_retries_on_its_own(project, tmp_path):
-    # An SDK retry is a second request the harness never sees: it cannot be counted, so an evaluation makes none.
-    assert run_eval.EVALUATION_MAX_RETRIES == 0
-    assert run_eval.evaluation_client("sk-ant-not-a-real-key", {"request_timeout_seconds": 5}).max_retries == 0
-    env = tmp_path / "secret.env"
-    env.write_text(f"ANTHROPIC_API_KEY={API_KEY}\n", encoding="utf-8")
-    assert run_eval.agent_method(project, env_file=env).config["client"]["max_retries"] == 0
+def test_the_agent_method_records_a_client_that_never_retries(project):
+    # An SDK retry is a second request the gate never sees: it could not be counted, so no paid run makes one.
+    assert run_eval.agent_method(project).config["client"]["max_retries"] == 0
+    assert spending._sdk_client("sk-ant-not-a-real-key", SETTINGS).max_retries == 0
 
 
-def test_an_api_failure_stops_the_evaluation_and_that_trial_is_never_sent_again(project, tmp_path):
+def test_an_api_failure_stops_the_evaluation_and_that_trial_is_never_sent_again(project):
     # Review probe G: before the 4.1 corrections every remaining trial failed the same way and was marked finished.
-    agent = scripted_agent(project, tmp_path, [RuntimeError("connection reset")], [submit()], [submit()], [submit()])
+    agent = scripted_agent(project, [RuntimeError("connection reset")], [submit()], [submit()], [submit()])
     first = agent_harness(project, agent).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
     assert first["status"] == "stopped" and first["trial"] == "agent/case-001/trial-1" and first["ran"] == 1
     trial = trial_record(project)
     assert (trial["status"], trial["run_status"]) == ("uncertain", "api_error") and len(agent.clients) == 1
-    assert run_eval.spent(project / "work" / "evaluations") == pytest.approx(2.0)  # may have been charged: its cap
+    # It may have been charged: the ledger counts the request's predicted maximum, at least its 16,000 output tokens.
+    assert counted(project) == Decimal(trial["ledger"]["counted_usd"]) > Decimal("0.32")
     again = agent_harness(project, agent).run("development", "dev-1", ["agent"], ["case-001", "case-002"], 2)
     assert again == {**again, "status": "finished", "ran": 3, "skipped": 1} and len(agent.clients) == 4
 
 
-def test_an_answer_the_loop_could_not_use_is_a_failed_trial_and_stops_the_evaluation(project, tmp_path):
-    agent = scripted_agent(project, tmp_path, [reply(text("Pausing."), stop="pause_turn")])
+def test_an_answer_the_loop_could_not_use_is_a_failed_trial_and_stops_the_evaluation(project):
+    agent = scripted_agent(project, [reply(text("Pausing."), stop="pause_turn")])
     result = agent_harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 2)
     trial = trial_record(project)
     assert result["status"] == "stopped" and result["ran"] == 1
     assert (trial["status"], trial["run_status"]) == ("failed", "api_error")
 
 
-def test_a_trial_that_cost_more_than_its_cap_stops_the_evaluation(project):
-    result = harness(project, fake(cost=2.4)).run("development", "dev-1", ["agent"], ["case-001"], 2)
-    assert result["status"] == "stopped" and result["ran"] == 1 and "cap" in result["reason"]
+def test_a_response_over_its_prediction_stops_the_evaluation_until_the_owner_reviews_it(project):
+    # The limiter bounds each request by its prediction. An answer that passed it ($2.40 here, on a $2 cap) is kept
+    # and counted; it stops the run, and no paid run starts until the ledger records a review.
+    agent = fake(cost=0.5, recorded=2.4)
+    agent.client = lambda: Scripted(answer(600_000, 0))
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 2)
+    assert result["status"] == "stopped" and result["ran"] == 1 and "flagged" in result["reason"]
+    assert trial_record(project)["status"] == "finished" and counted(project) == Decimal("2.4")
+    with pytest.raises(Refused, match="review --seq"):
+        harness(project, fake()).run("development", "dev-1", ["agent"], ["case-001"], 2)
+    spending.review(project, spending.read_ledger(project).state.unreviewed()[0], note="compared with the Console")
+    assert harness(project, fake()).run("development", "dev-1", ["agent"], ["case-001"], 2)["status"] == "finished"
 
 
 @pytest.mark.parametrize("cost", [None, -0.5, float("nan"), "0.5"])
-def test_a_paid_trial_without_a_trustworthy_cost_stops_the_run_and_counts_at_its_cap(project, cost):
+def test_a_paid_trial_without_a_trustworthy_cost_stops_the_run_and_the_ledger_still_counts_it(project, cost):
     # Before the 4.1 corrections a missing cost counted as $0, a negative one lowered the total, and text crashed.
-    result = harness(project, fake(cost=cost)).run("development", "dev-1", ["agent"], ["case-001"], 2)
+    # Spending is the ledger's now: what the run record says cannot lower it.
+    result = harness(project, fake(cost=0.5, recorded=cost)).run("development", "dev-1", ["agent"], ["case-001"], 2)
     assert result["status"] == "stopped" and result["ran"] == 1 and "cost" in result["reason"]
-    assert trial_record(project)["status"] == "failed"
-    assert run_eval.spent(project / "work" / "evaluations") == pytest.approx(2.0)
+    assert trial_record(project)["status"] == "failed" and counted(project) == Decimal("0.5")
 
 
-def test_spending_refuses_a_finished_trial_whose_cost_became_unreadable(project):
-    # Review probe J: a cut-off run.json crashed the spending and the scoring with a JSON error.
+def test_a_finished_trial_whose_run_record_became_unreadable_is_never_scored(project):
+    # Review probe J: a cut-off run.json crashed the spending and the scoring with a JSON error. The ledger counts
+    # spending now, so the run goes on; scoring refuses the changed record.
     harness(project, fake()).run("development", "dev-1", ["agent"], ["case-001"], 1)
     write(evaluation_dir(project) / "trials/agent/case-001/trial-1/run.json", '{"status": "report_acc')
-    with pytest.raises(Refused, match="spending"):
-        run_eval.spent(project / "work" / "evaluations")
-    with pytest.raises(Refused):
+    with pytest.raises(Refused, match="case-001"):
         harness(project, fake()).score("development", "dev-1")
-    with pytest.raises(Refused):
-        harness(project, fake()).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    agent = fake()
+    assert harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)["status"] == "finished"
+    assert agent.calls == []
 
 
 @pytest.mark.parametrize("damage", ["cut-off", "not-an-object", "missing"])
@@ -700,16 +921,11 @@ def test_a_coverage_gap_is_reported_not_refused(project):
 # --- 4.1 corrections: budget inputs, Git and the environment ----------------------------------------------------
 
 
-@pytest.mark.parametrize("budget", [float("nan"), float("inf"), -1.0, 40.01])
-def test_a_budget_outside_the_phase_4_budget_is_refused(project, budget):
-    with pytest.raises(Refused, match="budget"):
-        harness(project, fake(), budget=budget).run("development", "dev-1", ["agent"], ["case-001"], 1)
-    assert not evaluation_dir(project).exists()
-
-
-def test_the_command_line_refuses_a_budget_over_forty_dollars(project, capsys):
-    assert run_eval.main(RUN_ARGS + ["--budget", "100"], root=project) == 2
-    assert "budget" in json.loads(capsys.readouterr().out)["reason"]
+def test_the_budget_cannot_be_set_from_the_command_line(project):
+    # The $40 and the reserve are spending.py's committed policy; 4.1 took a --budget of at most $40.
+    with pytest.raises(SystemExit) as stopped:
+        run_eval.main(RUN_ARGS + ["--budget", "100"], root=project)
+    assert stopped.value.code == 2 and not evaluation_dir(project).exists()
 
 
 @pytest.mark.parametrize("cap", [float("nan"), float("inf"), -1.0, 0.0])
@@ -770,11 +986,13 @@ def test_a_locked_package_that_is_missing_or_different_is_refused(project, monke
 
 
 def test_an_extra_package_is_recorded_not_refused_and_does_not_block_a_resume(project, monkeypatch):
-    first = harness(project, fake(cost=2.0), budget=2.0).run("development", "dev-1", ["agent"], ["case-001"], 2)
+    development_budget(monkeypatch, 2.0)
+    first = harness(project, fake(cost=1.5)).run("development", "dev-1", ["agent"], ["case-001"], 2)
     assert first["status"] == "stopped_for_budget"
     installed = {**run_eval.installed_packages(), "left-pad": "1.0.0"}
     monkeypatch.setattr(run_eval, "installed_packages", lambda: dict(installed))
-    assert harness(project, fake(cost=2.0), budget=4.0).run("development", "dev-1", ["agent"], ["case-001"], 2)["status"] == "finished"
+    development_budget(monkeypatch, 4.0)
+    assert harness(project, fake(cost=1.5)).run("development", "dev-1", ["agent"], ["case-001"], 2)["status"] == "finished"
 
 
 def test_a_record_is_replaced_whole_or_not_at_all(tmp_path, monkeypatch):
@@ -844,6 +1062,42 @@ def test_scoring_refuses_a_trial_whose_links_do_not_hold(project, tamper):
     assert not (folder / "aggregate.json").exists() and not (trial_dir / "score.json").exists()
 
 
+@pytest.mark.parametrize("tamper", ["unlinked", "other-run", "estimate", "unpaid", "no-ledger", "sent-unreserved",
+                                    "cost", "extra-run"])
+def test_scoring_refuses_trial_records_and_ledger_runs_that_do_not_match(project, tamper):
+    # Both directions: every paid trial's link must be a run the ledger holds, as the ledger holds it, and every run
+    # the ledger holds for this evaluation must be linked by its trial.
+    harness(project, fake(cost=0 if tamper == "sent-unreserved" else 0.5)).run(
+        "development", "dev-1", ["agent"], ["case-001"], 1)
+    trial_dir = evaluation_dir(project) / "trials/agent/case-001/trial-1"
+    trial = read(trial_dir / "trial.json")
+    if tamper in ("sent-unreserved", "cost"):  # the run record changed, and the trial's hashes with it
+        run = read(trial_dir / "run.json")
+        if tamper == "cost":
+            run["cost_usd"] = 0.4
+        else:
+            run["api_requests"] = {"sent": 1, "answered": 1}
+        write(trial_dir / "run.json", json.dumps(run) + "\n")
+        trial["outputs"] = run_eval.output_hashes(trial_dir)
+    elif tamper == "extra-run":
+        with spending.paid_run(project, run="eval/development/dev-1/agent/case-001/trial-2", split="development",
+                               purpose="a test", settings=SETTINGS, client=Meter()) as session:
+            spend(session, 0.1)
+    elif tamper == "unpaid":
+        trial["paid"] = False
+    elif tamper == "no-ledger":
+        spending.ledger_path(project).unlink()
+    elif tamper == "unlinked":
+        trial["ledger"] = None
+    else:
+        trial["ledger"] = {**trial["ledger"], **({"reserve_seq": 99} if tamper == "other-run"
+                                                 else {"estimated_cost_usd": "0.4"})}
+    write(trial_dir / "trial.json", json.dumps(trial) + "\n")
+    with pytest.raises(Refused, match="spending ledger do not match"):
+        harness(project, fake()).score("development", "dev-1")
+    assert not (evaluation_dir(project) / "aggregate.json").exists()
+
+
 @pytest.mark.parametrize("tamper", ["report", "score", "trial", "aggregate", "scoring"])
 def test_export_refuses_records_that_changed_after_scoring(project, tamper):
     h = harness(project, fake())
@@ -875,7 +1129,8 @@ def test_export_never_copies_the_report_of_a_trial_that_did_not_finish(project):
     h.score("development", "dev-1")
     destination = h.export("development", "dev-1", project / "results" / "development" / "dev-1")
     exported = sorted(p.relative_to(destination).as_posix() for p in destination.rglob("*") if p.is_file())
-    assert exported == ["aggregate.json", "manifest.json", "scoring.json", "traces.json",
+    assert exported == ["aggregate.json", "manifest.json", "scoring.json", "spending.json", "spending.jsonl",
+                        "traces.json",
                         "trials/agent/case-001/trial-1/score.json", "trials/agent/case-001/trial-1/trial.json"]
     assert set(read(destination / "traces.json")) == {"agent/case-001/trial-1/report.json", "agent/case-001/trial-1/run.json"}
 

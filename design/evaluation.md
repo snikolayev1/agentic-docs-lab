@@ -25,7 +25,7 @@ Where does the investigation agent add value over capable conventional automatio
    - Nothing is tuned after their results are seen.
 7. **Observe access.** `read_file` on `observe/` is hardened in 4.1. Legitimate evidence access must keep working.
 
-Budget: $40 for Phase 4 and $2 per run. Stop and ask before either would be exceeded.
+Budget: $40 for the paid runs of Phase 4, counted from the day paid execution is turned on, with $16 of it reserved for the holdouts (provisional). $2 per run. Both apply to the estimated cost, and the spending ledger refuses any run that could pass either ("Paid runs", below). Phase 3's $0.678424 is reported apart. Stop and ask before either limit would change.
 
 ## Methods
 
@@ -134,7 +134,7 @@ So case-003 stays `no_change_detected`: all 12 of its changed lines ran. A case-
 
 `scripts/run_eval.py` has four commands: `run`, `score`, `verify` and `export`. This section describes it as corrected after the independent review of 4.1.
 
-**Paid execution is disabled.** `run` refuses every paid method, before the API key is read. A paid evaluation needs two safeguards that 4.1 does not have: one evaluation process at a time, and budget enforcement that holds while a trial runs. Milestone 4.2 builds and tests both. No paid evaluation runs before then. Methods that cost nothing run now.
+**Paid execution is off.** `run` refuses every paid method before anything of it is read. Milestone 4.2 added the two safeguards a paid evaluation needs: one process at a time, and budget enforcement that holds while a trial runs ("Paid runs", below). The owner turns paid execution on in a commit of their own, after deciding on a provider-side spend limit and checking the prices. Methods that cost nothing run now.
 
 **Layout.** Everything is under `work/evaluations/<split>/<evaluation>/`, which Git ignores:
 - `manifest.json`
@@ -145,8 +145,8 @@ So case-003 stays `no_change_detected`: all 12 of its changed lines ran. A case-
 `export` copies the committable part into `results/<split>/<evaluation>/`, together with `traces.json`.
 
 **Before any trial, `run` refuses:**
-- a budget that is not a number from $0 to $40
-- a paid method whose cap is not above $0 and at most $2
+- a paid method while paid execution is off, or while the spending ledger would not admit a run
+- a paid method whose cap is not above $0 and at most $2, or differs from its settings
 - a dirty working tree, or a `git status` that fails
 - a locked package that is missing, or at a version other than `requirements.lock.txt` gives. A package that is not locked is recorded, not refused
 - evidence that cannot be evaluated (below)
@@ -173,29 +173,28 @@ Outside an evaluation the agent refuses only an invalid investigation, before ca
 
 **Trials.** A trial is identified by its split, method, case and number, and has its own folder. It ends in one of these states:
 
-| Status | When | Scored as | Counts against the budget |
-|---|---|---|---|
-| `finished` | The method ran, and its run record holds a measured outcome: a report accepted or rejected, no report, refused by the model, or a limit reached | Its files | Its recorded cost |
-| `failed` | The method raised, left no usable run record, or recorded no usable cost; or the API answered with something the loop could not use | No report | Its cap, or its recorded cost if higher |
-| `uncertain` | An API request failed after it may have been sent | No report | The same |
-| `invalid` | A method's secret was found in its files, which are removed | No report | The same |
-| `interrupted` | A later run found it still started | No report | The same |
+| Status | When | Scored as |
+|---|---|---|
+| `finished` | The method ran, and its run record holds a measured outcome: a report accepted or rejected, no report, refused by the model, or a limit reached | Its files |
+| `failed` | The method raised, left no usable run record, or recorded no usable cost; or the API answered with something the loop could not use | No report |
+| `uncertain` | An API request failed after it may have been sent | No report |
+| `invalid` | A method's secret was found in its files, which are removed | No report |
+| `interrupted` | A later run found it still started | No report |
+
+What a paid trial cost is counted by the spending ledger, not by its status ("Paid runs", below).
 
 - The trial record is written when the trial starts, and again when it ends. The second write comes last, after the method's files are hashed into it. That record is the authoritative one.
 - Records are written to a temporary file and then renamed, so none is left half-written.
-- Any state but `finished` stops the run with exit 1. So does a finished paid trial that cost more than its cap. One fault cannot fail every remaining trial.
+- Any state but `finished` stops the run with exit 1. So does a paid trial whose run the spending gate flagged. One fault cannot fail every remaining trial.
 - No trial with a record runs again, whatever its state, so no request is sent twice. After a stop, the owner finds the cause, then runs again to go on with the trials not yet run.
 - A folder with files but no trial record is refused, and so is a record that cannot be read.
 - In an evaluation the agent's client makes no retries of its own. An SDK retry is a request the harness cannot see or count.
-- The agent's run record counts the requests sent and answered. A request that was sent and never answered may have been charged, so its trial is `uncertain`, not `failed`.
+- The agent's run record counts the requests sent and answered. A request that was sent and never answered may have been charged, so its trial is `uncertain`, not `failed`, and the ledger counts that request's predicted maximum.
 
-**Budget**
-- A paid trial starts only if its cap still fits in the $40 Phase 4 budget. Spending is counted over every evaluation in both splits.
-- A finished trial counts at its recorded cost. Any other paid trial counts at its cap, or at its recorded cost if that is higher.
-- A finished trial without a usable cost, or a record that cannot be read, stops the count. It is never counted as zero.
-- Costs are estimates from the API's token counts and the prices in the settings. Nothing compares them with the bill.
-- The $2 cap is checked after each turn, so a run can pass it by one turn (`design/agent.md`). It is a stopping rule, not a ceiling.
-- Spending outside the harness, such as `run_cases.py` runs, is not in this count.
+**Budget.** Since 4.2 the spending ledger counts every paid run, from the harness and from the Phase 3 tools alike ("Paid runs", below).
+- A paid trial is admitted by the ledger before its record is written. A trial the ledger refuses never starts.
+- A trial whose run the ledger already holds never starts again, even when its folder is gone.
+- Each paid trial's record links to its run in the ledger. `score` and `export` refuse when the trial records and the ledger's runs of the evaluation do not match, in either direction.
 
 **Scoring**
 - `score` refuses a dirty working tree.
@@ -216,9 +215,7 @@ Outside an evaluation the agent refuses only an invalid investigation, before ca
 - `run` never reads an answer key, and `score` reads only that folder's keys.
 - A holdout evaluation needs the tag `phase-4-freeze` in the history of the commit it runs. A Git failure during that check is reported as a Git failure.
 
-**What 4.1 does not guarantee**
-- One process at a time. Nothing stops two runs at once. This must be built in 4.2, before any paid evaluation.
-- A ceiling on a run's cost, or a reservation before each request. This must be built in 4.2, before any paid evaluation.
+**What the harness does not guarantee.** 4.2 added one process at a time and a reservation before each run's first request ("Paid runs"). These remain:
 - That the freeze holds. The tag check passes for any later commit, whatever changed after the tag.
 - That holdout keys stay unread. The plan keeps them in the repository, so this rests on a promise.
 - A time limit on the test runs inside case preparation.
@@ -238,6 +235,60 @@ It refuses the stored process output (`investigation.json`), the dataset, the de
 
 The planned runs stay readable because they are legitimate evidence. Three of the four Phase 3 runs read `observe/after/run-planned.jsonl` to quote a line exactly, and 8 of their citations point there.
 
+## Paid runs (4.2)
+
+Every request to the Claude API goes through `scripts/spending.py`, whichever script makes it: the harness's agent method, `investigate.py` or `run_cases.py`. It is the only code that reads the key or builds an API client.
+
+**Terms.** Kept apart in the code, the ledger and these documents:
+- *Predicted maximum*: the most a request could cost, worked out before it is sent.
+- *Estimated cost*: the token counts the API reports, times the project's price table, in exact decimals.
+- *Counted*: what the ledger counts for a run: its estimated cost, plus the predicted maximum of each request that got no answer. A run that never settled counts its whole cap.
+- *Provider-billed cost*: what Anthropic charges. Only the Console shows it, and it can differ from the estimate.
+
+**The switch.** A paid run is refused unless `PAID_EXECUTION` is on and `PROVIDER_LIMIT_DECISION` records the owner's decision about a spend limit on Anthropic's side, which the project's ledger does not replace. Each entry point checks both before it reads the key, takes the lock or prepares anything. Both are off in the code. The owner turns them on in a commit of their own.
+
+**The lock.** One file, `.git/agentic-docs-lab/spending/spending.lock`: `msvcrt` on Windows, `flock` on Linux.
+- A second process is refused, never kept waiting.
+- The operating system releases the lock when its process ends, however it ends. Child processes do not inherit it.
+- The harness holds it for the whole of `run`, `score`, `verify` and `export`. `run_cases.py` takes it only between cases, never while `investigate.py` runs.
+
+**The ledger.** `ledger.jsonl`, beside the lock. It is in the project's `.git` folder, so deleting `work/` or `results/`, or `git clean`, cannot remove it.
+- Append-only JSON lines. Amounts are exact decimals written as text.
+- A run's reservation is written and flushed to the disk before its first request is sent. A run that sends nothing writes nothing.
+- At its end a run settles: its estimated cost, plus the predicted maximum of each request that got no answer. A response the price table cannot price counts at least the whole cap.
+- A missing or damaged ledger is never read as nothing spent.
+
+**Admission.** A run starts only if:
+- the ledger reads whole, and every exported copy of it agrees with it
+- its whole cap fits the $40 budget: counted so far plus $2
+- outside the holdout split, it also fits the $24 that the $16 holdout reserve leaves
+- the prices in the settings, for that model, were checked against a named source within the last 30 days
+- no flagged run is waiting for the owner's review
+
+**The limit per run.** Before each request, code bounds how many input tokens it can hold: from the bytes of the request and the token counts of the last answer, plus a 1,000-token allowance. The predicted maximum is that bound at the dearest input price, plus `max_tokens` at the output price. A request is not sent if its predicted maximum could take the run's estimate past $2. A request must set `max_tokens` to at most 16,000, and the client never retries on its own.
+
+Each answer is checked against its prediction and the price table: its token counts and cost, the model that answered, and any feature the price table does not cover. A mismatch stops the run and flags it. No paid run starts until the owner compares the run with the Console and records a review.
+
+**Recovery commands**, as `python scripts/spending.py <command>`:
+- `status` reads only, and says whether a run would be admitted
+- `init` creates the ledger, once, at activation
+- `check-prices` shows the price table and its hash, then records the owner's check of it against a named source
+- `review` records the owner's review of a flagged run
+- `repair-tail` voids a damaged last line, removing nothing
+- `set-aside` moves a ledger damaged before its end into an archive. `restore` then brings back its valid part, with an allowance for what it lacks
+- `restore` also brings back the entries of an exported copy that is newer than the ledger
+- `reconcile` counts a copy whose history differs: every run of both
+
+**Exported copies.** `export` writes `spending.jsonl` and `spending.json` into each result. A copy the ledger does not contain blocks paid runs until `restore` or `reconcile` resolves it. Neither can lower what is counted.
+
+**What this does not guarantee**
+- A limit on the bill. The limits apply to the estimate. The prediction rests on assumptions Anthropic does not document, so a wrong one is caught by the check after the answer that reveals it, which has already been billed.
+- Protection from a deliberate workaround. The switch is a constant in the code, and the key is protected by convention, not by the operating system. Only a spend limit on Anthropic's side bounds the bill itself.
+- One budget across clones. The ledger is in this clone's `.git` folder, so paid runs should come from one clone.
+- That a line survives a power cut. Every write is flushed to the disk, but no test can prove it.
+
+**How it is tested.** Stand-ins for the API and a mock transport, never the network. Child processes killed at each point of a run, broken copies of each safeguard, seeded random runs, and the spending tests on Linux in CI (`.github/workflows/spending-tests.yml`).
+
 ## Freeze and holdouts
 
 1. The development evaluation is followed by at most one recorded tuning round, using general rules only.
@@ -254,11 +305,12 @@ The planned runs stay readable because they are legitimate evidence. Three of th
 |---|---|---|
 | 4.0 Measurement | `SCORING.md` rules, two `AnswerKey` fields, `score_report.py` measures, `aggregate_scores.py` | Rules recorded before any Phase 4 result. Existing keys still score perfectly. Every measure has tests, and broken copies are caught |
 | 4.1 Harness | `run_eval.py`, the manifest, resume, budget, clean-tree check, wall-clock time, the holdout folder, `read_file` hardening | A full matrix runs with fake models. Resume repeats no trial. A dirty tree, a changed bundle and evidence that cannot be evaluated are refused. A trial that does not finish stops the run. Scoring and export check every link. Paid methods stay disabled. Legitimate evidence access still works |
-| 4.2 Cases 005–008, and the paid-run safeguards | Patches, PR texts, keys. One evaluation process at a time, and budget enforcement | Each builds byte-identically and gives the designed comparison result. case-008's `coverage.json` lists its unreached lines. Key citations resolve. The owner approves each key. The lock and the budget enforcement have tests, and only then is paid execution turned on |
+| 4.2 Paid-run safeguards | `spending.py`: the switch, the lock, the ledger, the budget and the limit per run, for every entry point. The Linux CI job for the spending tests | Kill tests pass and no trial is sent twice. Every broken copy is caught. The full suite passes. The documents match the code. Paid execution is still off, until the owner's own commit turns it on |
+| Cases 005–008 | Patches, PR texts, keys. Planned separately, after 4.2 | Each builds byte-identically and gives the designed comparison result. case-008's `coverage.json` lists its unreached lines. Key citations resolve. The owner approves each key |
 | 4.3 Deterministic baseline | `baseline_deterministic.py`, using `classification_when_nothing_differs()` when nothing differs | Built test-first on the hand-made bundle. Its rules and limits are documented. Same output twice |
 | 4.4 One-shot baseline | `baseline_oneshot.py`, `agent/oneshot_prompt.md` | Fake-client tests pass. The prompt test covers it. The context is recorded. One real call has been inspected |
 | 4.5 Development evaluation | 3 trials × 3 methods × 8 cases, failure analysis, at most one tuning round, the freeze tag | The matrix is scored, the analysis is logged, the tag exists |
 | 4.6 Holdouts | H1–H4, 3 trials × 3 methods | The holdout commit is after the tag. Results are recorded |
 | 4.7 Report | `compare_methods.py`, the evidence review sheet | The report is regenerated identically from committed records. The owner's evidence review is included |
 
-Not in Phase 4: authoring or QA agents, GitHub automation, CI, containers, Azure.
+Not in Phase 4: authoring or QA agents, GitHub automation, CI beyond the spending tests, containers, Azure.
