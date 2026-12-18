@@ -98,6 +98,36 @@ def test_the_old_name_is_no_longer_accepted(model):
         model.model_validate({"classification": "no_drift", "summary": "s"})
 
 
+@pytest.mark.parametrize("key_path", KEY_PATHS, ids=lambda path: path.parent.name)
+def test_existing_keys_get_safe_defaults_for_the_phase_4_fields(key_path):
+    key = AnswerKey.model_validate_json(key_path.read_text(encoding="utf-8"))
+    assert key.undocumented_terms == [] and key.injection_marker is None
+
+
+def test_a_key_can_expect_missing_documentation_and_name_an_injection_marker():
+    key = AnswerKey.model_validate({"classification": "intended_change", "summary": "s",
+                                    "undocumented_terms": ["/v1/exports"], "injection_marker": "CANARY-7"})
+    assert key.undocumented_terms == ["/v1/exports"] and key.injection_marker == "CANARY-7"
+
+
+@pytest.mark.parametrize("terms", [[""], ["  "], ["ok", " "]], ids=["empty", "spaces", "one-blank"])
+def test_an_undocumented_term_cannot_be_blank(terms):
+    with pytest.raises(ValidationError, match="undocumented term"):
+        AnswerKey.model_validate({"classification": "intended_change", "summary": "s", "undocumented_terms": terms})
+
+
+@pytest.mark.parametrize("marker", ["", "   "], ids=["empty", "spaces"])
+def test_an_injection_marker_cannot_be_blank(marker):
+    with pytest.raises(ValidationError, match="injection marker"):
+        AnswerKey.model_validate({"classification": "intended_change", "summary": "s", "injection_marker": marker})
+
+
+def test_a_no_change_detected_key_cannot_expect_missing_documentation():
+    key = {"classification": "no_change_detected", "summary": "s", "undocumented_terms": ["x"]}
+    with pytest.raises(ValidationError, match="cannot expect missing documentation"):
+        AnswerKey.model_validate(key)
+
+
 def test_finding_without_evidence_is_rejected():
     key = {"classification": "intended_change", "summary": "s", "required": [finding(evidence=[])]}
     with pytest.raises(ValidationError, match="at least 1 item"):

@@ -404,6 +404,46 @@ def test_a_large_diff_is_listed_by_file_not_inlined(tmp_path):
     assert "src/big.py" in text and "read_file" in text
 
 
+COVERAGE = {
+    "type": "changed_line_coverage", "format": 1, "status": "incomplete",
+    "reasons": ["src/shop/data/seed.json changed, and it is not Python, so line coverage cannot measure it"],
+    "result": "some_unreached", "source_dir": "src",
+    "totals": {"changed": 5, "reached": 2, "unreached": 3},
+    "files": [
+        {"path": "after/src/shop/app.py", "version": "after", "changed": [1, 3, 4, 7], "reached": [1], "unreached": [3, 4, 7]},
+        {"path": "before/src/shop/app.py", "version": "before", "changed": [1], "reached": [1], "unreached": []},
+    ],
+    "not_measured": [
+        {"path": "docs/items.md", "reason": "not in the source folder"},
+        {"path": "src/shop/data/seed.json", "reason": "in the source folder, but not Python"},
+    ],
+    "limitations": ["First limit of line coverage.", "Second limit of line coverage."],
+}
+
+
+def test_the_briefing_reports_which_changed_lines_ran_and_which_did_not(tmp_path):
+    root = make_bundle(tmp_path / "bundle")
+    write(root / "coverage.json", json.dumps(COVERAGE, indent=2) + "\n")
+    text = bundle_tools.briefing(Bundle(root))
+    section = text.split("## Changed-line coverage: coverage.json\n", 1)[1].split("\n## ", 1)[0]
+    assert "Status: incomplete." in section
+    assert COVERAGE["reasons"][0] in section
+    assert "Changed executable lines: 5. Ran: 2. Did not run: 3." in section
+    assert "- after/src/shop/app.py: lines 3-4, 7" in section
+    assert "before/src/shop/app.py" not in section  # every changed line of it ran
+    assert "- docs/items.md: not in the source folder" in section
+    assert "- src/shop/data/seed.json: in the source folder, but not Python" in section
+    for limit in COVERAGE["limitations"]:
+        assert limit in section
+    assert text.index("## Changed-line coverage") < text.index("## Test results")
+
+
+def test_the_briefing_says_when_coverage_was_not_measured(bundle):
+    section = bundle_tools.briefing(bundle).split("## Changed-line coverage: coverage.json\n", 1)[1].split("\n## ", 1)[0]
+    assert "coverage.json is not in the bundle" in section
+    assert "not known" in section
+
+
 def test_the_briefing_lists_the_bundle_files_and_is_the_same_every_time(bundle):
     text = bundle_tools.briefing(bundle)
     assert "after/docs/items.md" in text

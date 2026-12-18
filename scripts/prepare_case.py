@@ -14,6 +14,7 @@ No model is involved. This runs the deterministic half of the workflow:
     build_case.py      pr.md, change.diff, before/, after/, test-results.json
     supervise_runs.py  observe/: both versions described and run in three orders
     compare_runs.py    comparison.json: what differs, and what was not examined
+    changed_coverage.py  coverage.json: which changed lines ran while observed
 
 The credentials the supervisor uses stay in evals/ and are passed to it by
 path. They are not copied into the bundle, which holds nothing from evals/.
@@ -91,13 +92,18 @@ def prepare(case_id: str, destination: Path, replace: bool = False) -> dict:
           "--credentials", CREDENTIALS, "--output", destination / "observe"], "the supervisor", (0, 1))
     step([SCRIPTS / "compare_runs.py", "--investigation", destination / "observe",
           "--output", destination / "comparison.json"], "the comparer", (0, 1))
+    # Exit 1 is incomplete coverage: recorded in coverage.json, with the reasons.
+    step([SCRIPTS / "changed_coverage.py", "--bundle", destination], "the coverage check", (0, 1))
     comparison = json.loads((destination / "comparison.json").read_text(encoding="utf-8"))
+    coverage_file = destination / "coverage.json"
+    coverage = json.loads(coverage_file.read_text(encoding="utf-8")) if coverage_file.is_file() else None
     return {
         "case": case_id,
         "tests": tests,
         "investigation": comparison["investigation"]["status"],
         "behavior": comparison["behavior"]["result"],
         "specification": comparison["specification"]["before_vs_after"]["result"],
+        "coverage": coverage["status"] if coverage else "missing",
     }
 
 

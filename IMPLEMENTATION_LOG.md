@@ -12,8 +12,8 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 |---|---|---|
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
-| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Built and run on branch `phase-3/agent`, awaiting the owner's review: design approved 2026-12-17 (`design/agent.md`). On 2026-12-18 one real run on each of the four cases classified all four correctly, for $0.68 in total. Owner's target: Sunday 2026-12-20 in the afternoon, with a basic automated check against the known cases |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | Not started |
+| Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 measurement built on branch `phase-4/measurement` |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
 
@@ -984,18 +984,171 @@ The owner committed the review fixes as `3c3b2ce`. A further review found that `
 
 **Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 666 passed and 1 skipped (the real-link test), in 4 min 17 s. A docstring was rewrapped after that run started, and `tests\test_prepare_case.py` was run again: 38 passed.
 
+## Phase 4: evaluated v1
+
+PR #11 was merged as `1901ab5`, and Phase 3 is complete. The owner approved the Phase 4 plan with seven clarifications. The design is in `design/evaluation.md`.
+
+Decisions:
+- A complete investigation with no observed differences is `needs_clarification`, not `no_change_detected`, when behavior coverage does not reach the change. case-008 expects `needs_clarification`.
+- An unexplained, security-relevant behavior change outranks a described intended change. case-007 expects `potential_regression`, even with passing tests.
+- An evaluation run requires a clean working tree, except for ignored runtime artifacts. The manifest records the Python version, operating system, lockfile hash, scorer hash and the complete model and API configuration.
+- The information each method receives is documented in `design/evaluation.md`.
+- Evidence review uses one rubric: accuracy, relevance, sufficiency and support.
+- Holdouts are drafted by a separate Fable session after the freeze. Their keys stay outside the evaluation environment, and nothing is tuned after their results.
+- `read_file` access to `observe/` is hardened in 4.1.
+- Budget: $40 for Phase 4, $2 per run.
+
+What "coverage is incomplete" means to code: decided as option B, changed-line coverage. See below and `design/evaluation.md`.
+
+### 2026-12-18, milestone 4.0: measurement first
+
+Branch `phase-4/measurement`, from `main` at `1901ab5`. Nothing committed.
+
+**Rules first.** `evals/SCORING.md` gained these on 2026-12-18, before any Phase 4 result:
+- **Classification precedence:** the most cautious applicable classification wins, and no observed difference is not enough on its own.
+- **Measures for one report:** location recall, location precision, critical errors, missing documentation, injection, and rule violations.
+- **Measures across trials:** accuracy with a confusion matrix, summed recall and precision, unsafe fixes, citation validity, consistency, and cost, tokens and latency.
+- **The evidence review rubric.**
+
+The measures already in `SCORING.md` are unchanged.
+
+**Built:**
+- `scripts/drift_schema.py`: `AnswerKey` gains `undocumented_terms` and `injection_marker`. Both have defaults, so the four existing keys are unchanged. A blank term or marker is refused, and so are expected missing docs in a `no_change_detected` key.
+- `scripts/score_report.py`:
+  - Recall, and precision over distinct locations. Each location is a hit, a false alarm, oversized or optional only, and an oversized one counts against precision.
+  - The key locations found, for comparing trials.
+  - Critical errors, missing-documentation terms and the injection marker, ignoring case anywhere in the report.
+  - Rule violations, only when asked, for methods whose reports are not checked before acceptance.
+  - Wall-clock time from the run record, once 4.1 writes it.
+  - A missing report now carries its required count, so failing to report never improves recall.
+  - Existing fields are unchanged.
+- `scripts/aggregate_scores.py`: counts per split and method. Development and holdout are never mixed, and a trial counted twice or a record missing a field is refused. It has no command line yet. Its input layout comes with the harness in 4.1.
+
+**Found while writing the tests:** my first draft of the aggregation took a missing report's required count from another trial of the same case. That would fail when every trial failed, and made recall depend on which trials happened to exist. The score of a missing report now carries the count itself.
+
+**Tests, written first.** 36 new tests failed and the aggregation module failed to import before the code existed. The two that passed check that a measure is absent, which was already true. After implementation: 127 passed in the four affected files.
+
+**Broken copies.** 28 broken copies of the three modules are all caught: 3 of the answer-key checks, 14 of the score measures and 11 of the aggregation. Unchanged copies of each module pass. One test was strengthened before the broken copies ran, adding an oversized location to the test of which key locations were found. Without it, crediting an oversized location would have gone unnoticed.
+
+**On real data, as a check.** The four Phase 3 reports, re-scored with the new measures:
+- recall 15/15, precision 15/15, no critical errors, citations 51/51, estimated cost $0.68
+- case-004's `findings.md:50` sorted as optional only
+
+These are Phase 3 runs with the old briefing. They are not Phase 4 results.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 716 passed and 1 skipped (the real-link test), in 3 min 59 s. The suite was 666 at the merge of PR #11.
+
+### 2026-12-18, changed-line coverage (option B)
+
+The owner chose option B. The deterministic baseline needs an objective way to tell "nothing changed" from "the change never ran". Same branch, `phase-4/measurement`, on top of the uncommitted 4.0 work. Nothing committed.
+
+**Dependencies.** `coverage` is not installed and is not in the requirements. Python 3.13's standard library has `sys.monitoring`, which reports each line as it runs, so nothing new was installed.
+
+**Built:**
+- `scripts/run_requests.py`: `run --lines FILE`.
+  - Recording starts before the version is imported, so lines that run at import count. A probe on case-003 showed that without that, every `def` and decorator would count as not run.
+  - It records only files in the version's `src/`, by their path inside the version folder.
+  - Each place in the code reports once and is then switched off.
+  - The file is written only after the last request, before `run_finished`. A run that stops writes none.
+- `scripts/supervise_runs.py`: passes `--lines` to each version's planned-order run, writing `observe/<version>/lines.json`. The secret scan covers these files. The investigation status does not depend on them.
+- `scripts/changed_coverage.py` (new):
+  - It parses `change.diff` and finds the lines in it that hold code. Removed lines are checked against the before run, added lines against the after run.
+  - It writes `coverage.json`, with the status, the reasons, the result, the totals, each changed line with whether it ran, the files not measured, and the limitations.
+  - `classification_when_nothing_differs()` is the deterministic rule for 4.3. It gives `needs_clarification` unless coverage is complete and every changed line ran.
+- `scripts/prepare_case.py`: runs it after the comparer, and adds the coverage status to its summary.
+- `scripts/bundle_tools.py`: the briefing gains a "Changed-line coverage" section. The agent and the one-shot baseline both receive it.
+- `design/evaluation.md`: the decision, what it means for the deterministic baseline, when coverage is incomplete, and the limitations.
+
+**Found while building.** Python folds a constant tuple written over several lines into one constant, so the line of one element holds no code. Changing a role in a multi-line tuple inside a function would have counted as "no changed line" and passed, even if no request reached it. Such a line now counts as the first line with code in the statement or block header that holds it. A test showed the gap first.
+
+**On the real cases.** All four, prepared into a scratch folder, came out complete, with every changed line run:
+
+| Case | Changed lines with code | Ran |
+|---|---|---|
+| case-001 | 8 | 8 |
+| case-002 | 5 | 5 |
+| case-003 | 12 | 12 |
+| case-004 | 8 | 8 |
+
+In all four, the changes outside `src/` (`openapi/`, `tests/`) are listed as not measured. So case-003 stays `no_change_detected`. case-008, a change no planned request reaches, comes in 4.2. A hand-made version of it gives `needs_clarification`.
+
+**Tests, written first.** Before the code:
+- `test_changed_coverage.py` and the new preparation tests failed to import the missing module.
+- Both briefing tests and 4 of the 6 runner tests failed. The other 2 passed because the runner refused the unknown option.
+
+Tests added afterwards, each shown failing first or by a broken copy:
+- the statement rule
+- renames and names git quotes
+- a binary `.py` file
+- a record that says complete but doesn't know which lines ran
+- the summary when `coverage.json` is missing
+
+**Broken copies.** 38 broken copies are all caught, and unchanged copies of each of the five modules pass:
+- 27 of `changed_coverage.py`
+- 4 of the runner
+- 1 of the supervisor
+- 5 of the briefing
+- 2 of `prepare_case.py`
+
+The first run caught 33 of 39. Three briefing survivors came from my test selection. The other three showed weak tests, which were strengthened:
+- the "No newline at end of file" marker sat where it could not matter
+- the binary test used a non-Python file, which another rule already refuses
+- a malformed value still blocked through the next check
+
+The supervisor control's pattern matched twice and was fixed.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 769 passed and 1 skipped (the real-link test), in 4 min 29 s. It was 716 after 4.0.
+
+### 2026-12-18, the coverage rule for model reports
+
+The owner asked that the rule apply to every method, not just the deterministic baseline. A complete comparison with no difference is not enough for `no_change_detected` unless coverage shows the change ran.
+
+**Where it goes.** Every report a model writes already passes through `report_rules.check_report`:
+- the agent's, when it is submitted
+- any other method's, when it is scored with `check_rules`, which is how the one-shot baseline's reports will be checked
+
+So the rule went there once.
+
+**Built:**
+- `scripts/report_rules.py`: for `no_change_detected` only, `coverage_problems()` reads the bundle's `coverage.json` and applies `changed_coverage.no_change_blockers()`, the same function the deterministic rule uses. The report is refused when coverage is:
+  - missing
+  - unreadable or malformed
+  - incomplete
+  - recording a changed line that did not run
+  - not recording which lines ran
+- Each blocker is one problem. The agent gets it back and chooses again. The scorer counts it as a rule violation. The report is never rewritten.
+- The other classifications are unaffected.
+- `agent/prompt.md`: the `no_change_detected` sentence names the coverage condition, so the prompt states what code enforces.
+- `evals/SCORING.md`: the precedence rule says how code measures and enforces this.
+
+**Tests, written first.** 9 failed before the rule:
+- the six coverage states, each refusing `no_change_detected`
+- the report is not rewritten
+- the agent's loop sends the refusal back and accepts the next report
+- the scorer counts a rule violation
+
+Already passing, as guards against the rule reaching too far:
+- complete coverage permits `no_change_detected`
+- the six states leave the other three classifications accepted
+
+The two existing `no_change_detected` tests now give their bundle a complete `coverage.json`.
+
+**Broken copies.** 4 of 4 are caught, and the unchanged copy passes:
+- the rule switched off
+- a missing file allowed
+- an unreadable file allowed
+- the rule applied to every classification
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest` gave 785 passed and 1 skipped (`tests\test_bundle_tools.py:54`, "this machine does not allow creating links"), in 4 min 31 s. It was 769 before this rule.
+
 ## Next steps
 
-In this order. The owner commits, pushes and merges every PR.
+In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-Done: the planner, runner, supervisor and comparer, all merged. The agent design, approved.
+1. 4.0 measurement and changed-line coverage: review, commit and merge. They can be one PR or two. The files overlap only in this log and `design/evaluation.md`.
+2. 4.1 harness, 4.2 cases 005–008, 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
 
-Phase 3, on branch `phase-3/agent`: built, tested, and run once on each of the four cases. All four were classified correctly. Remaining:
-
-1. The owner reviews the change, the run outputs in `work/runs/` and the commit and PR texts in `work/`, then commits, pushes, opens the PR and merges.
-2. The demo, Sunday 2026-12-20. A run made for the demo will be the first with the numbered diff.
-
-Target: Sunday 2026-12-20 in the afternoon. After the demo: the full deterministic classifier (2.3b), the full scorer (2.4) and the comparison of methods (Phase 4). Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
+Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 
 ## Open questions
 

@@ -169,6 +169,16 @@ def test_a_refused_report_goes_back_with_its_problems_and_can_be_fixed(bundle, t
     assert [a["accepted"] for a in record["report_attempts"]] == [False, True]
 
 
+def test_no_change_without_coverage_is_refused_and_the_model_chooses_again(bundle, tmp_path, settings):
+    # The bundle has no coverage.json, so it is not known whether the changed lines ran.
+    no_change = good_report(classification="no_change_detected", findings=[])
+    record, client, output = run(bundle, tmp_path, settings, submit(no_change, "s1"), submit(good_report(), "s2"))
+    returned = client.calls[1]["messages"][-1]["content"][0]
+    assert returned["is_error"] is True and "coverage.json is missing" in returned["content"]
+    assert [a["accepted"] for a in record["report_attempts"]] == [False, True]
+    assert json.loads((output / "report.json").read_text(encoding="utf-8"))["classification"] == "intended_change"
+
+
 def test_three_refusals_end_the_run_without_a_report(bundle, tmp_path, settings):
     bad = good_report(classification_evidence=[])
     record, _, output = run(bundle, tmp_path, settings, submit(bad, "a"), submit(bad, "b"), submit(bad, "c"))

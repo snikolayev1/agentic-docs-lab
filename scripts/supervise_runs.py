@@ -7,6 +7,9 @@ For each version the supervisor starts our runner (scripts/run_requests.py)
 four times, one process at a time: describe, then run in planned, reversed
 and shuffled order. Between the describes and the runs it plans the requests
 from both versions' generated OpenAPI documents and the shared dataset.
+The planned-order run of each version also writes <version>/lines.json:
+which lines of that version's source ran. scripts/changed_coverage.py reads
+it. Whether those lines were recorded does not change the status below.
 
 The shared dataset is a copy of the before version's seed (the `dataset`
 setting), made before any code from either version runs. Every process gets
@@ -481,6 +484,9 @@ class Investigation:
                 runs = {}
                 for order in ORDERS:
                     extra = ["--plan", str(plan_file), "--order", order]
+                    if order == "planned":
+                        # Which source lines ran. The other orders send the same requests.
+                        extra += ["--lines", str(self.output / version / "lines.json")]
                     entry, records = self.start(version, "run", order, extra, len(plan.requests))
                     runs[order] = (entry, records)
                     first = records[0] if records and records[0].get("type") == "run_started" else None

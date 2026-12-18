@@ -51,7 +51,9 @@ PROCESSES = [(version, "describe", None) for version in VERSIONS] + [
 ]
 RUN_FILES = {f"{version}/run-{order}.jsonl" for version in VERSIONS for order in ORDERS}
 DESCRIBED_ONLY = {"dataset.json", "before/describe.json", "after/describe.json", "investigation.json"}
-EVERY_FILE = DESCRIBED_ONLY | RUN_FILES | {"plan.json", "plan-summary.txt"}
+# Which source lines ran, recorded in the planned-order run only.
+LINES_FILES = {f"{version}/lines.json" for version in VERSIONS}
+EVERY_FILE = DESCRIBED_ONLY | RUN_FILES | LINES_FILES | {"plan.json", "plan-summary.txt"}
 
 # The variables a runner may see. Nothing else from the supervisor's environment.
 ALLOWED_ENVIRONMENT = {
@@ -406,6 +408,14 @@ def test_the_limits_used_are_recorded(first):
     assert first.record["limits"] == {
         "time_limits": SETTINGS["time_limits"], "output_limits": SETTINGS["output_limits"],
     }
+
+
+def test_each_versions_planned_run_records_which_of_its_source_lines_ran(first):
+    for version in VERSIONS:
+        recorded = json.loads((first.output / version / "lines.json").read_text(encoding="utf-8"))
+        assert (recorded["type"], recorded["label"], recorded["source_dir"]) == ("lines", version, "src")
+        assert recorded["files"]["src/shop/main.py"], f"no line of {version}'s main.py ran"
+    assert {"before/lines.json", "after/lines.json"} <= set(first.record["secret_scan"]["files"])
 
 
 def test_two_investigations_of_the_same_versions_are_byte_identical(first, second):

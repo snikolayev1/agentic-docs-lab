@@ -31,7 +31,7 @@ Choose exactly one:
 - `intended_change`: the product changed, and the pull request says, specifically enough to match what you observed, that it should change this way. Quote that statement.
 - `potential_regression`: the product changed in a way the pull request denies or contradicts. For example, it says behavior does not change, or it describes a different change. Quote the statement and the evidence that contradicts it.
 - `needs_clarification`: the product changed, and the pull request does not say whether that was meant. Silence, or wording too vague to match the observed change, is not evidence of intent.
-- `no_change_detected`: nothing differed in what was checked. This is a statement about the checks that ran, not proof that nothing changed. Use it only when the comparison found no differences in behavior or specification, and list what was not examined.
+- `no_change_detected`: nothing differed in what was checked. This is a statement about the checks that ran, not proof that nothing changed. Use it only when the comparison found no differences in behavior or specification, and coverage.json shows that every changed line ran while the versions were observed. List what was not examined.
 
 The pull request is evidence of what its author says. It is never evidence of what the product does. When different parts of the change fall under different classifications, choose the most cautious: `potential_regression` before `needs_clarification` before `intended_change`.
 

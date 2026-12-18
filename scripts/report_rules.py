@@ -7,11 +7,18 @@ back to the model, which may fix them and try again.
 Code can check that every quote exists where it is said to, and that the
 report's shape is consistent with its classification. It cannot check that a
 quote proves the claim. That stays a human judgment (evals/SCORING.md).
+
+Every report a model writes is checked here: the agent's when it is submitted,
+and any other method's when it is scored (score_report.py, check_rules). A
+problem is reported, never fixed: the report itself is not changed.
 """
+
+import json
 
 from pydantic import ValidationError
 
-from bundle_tools import Bundle
+from bundle_tools import Bundle, ToolError
+from changed_coverage import no_change_blockers
 from drift_schema import AWAITING_A_HUMAN_DECISION, Report, citation_problem
 
 MAX_LOCATION_LINES = 10  # evals/SCORING.md: a longer location finds nothing
@@ -51,6 +58,19 @@ def comparison_problems(comparison: dict) -> list[str]:
             problems.append(f"no_change_detected contradicts the comparison: the committed document of {version} "
                             f"does not match the generated one ({(item or {}).get('result')})")
     return problems
+
+
+def coverage_problems(bundle: Bundle) -> list[str]:
+    """Why coverage.json does not support no_change_detected: the rule the deterministic baseline also applies."""
+    coverage = None
+    if bundle.has("coverage.json"):
+        try:
+            coverage = json.loads(bundle.text("coverage.json"))
+        except (ValueError, ToolError):
+            return ["no_change_detected needs coverage showing that every changed line ran, and coverage.json "
+                    "could not be read, so it is not known whether they ran"]
+    return [f"no_change_detected needs coverage showing that every changed line ran: {blocker}"
+            for blocker in no_change_blockers(coverage)]
 
 
 def check_report(data, bundle: Bundle, comparison: dict) -> tuple[Report | None, list[str]]:
@@ -112,5 +132,6 @@ def check_report(data, bundle: Bundle, comparison: dict) -> tuple[Report | None,
             problems.append("no_change_detected needs at least one not_examined sentence: "
                             "it is a statement about what was checked")
         problems += comparison_problems(comparison)
+        problems += coverage_problems(bundle)
 
     return (None, problems) if problems else (report, [])
