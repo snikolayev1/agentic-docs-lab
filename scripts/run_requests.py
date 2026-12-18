@@ -6,6 +6,9 @@ Two modes:
             documents, its own seed data and the shared dataset as it loads
             them. Sends no request.
   run       sends every planned request and writes one observation for each.
+            With --lines, it also records which lines of the version's own
+            source ran, from import to the last request, and writes them
+            after the last request.
 
 Started once for each version folder, normally by the supervisor. Every input
 and the output are file paths given on the command line. No environment
@@ -24,6 +27,7 @@ import argparse
 import hashlib
 import importlib
 import json
+import os
 import re
 import sys
 from contextlib import ExitStack
@@ -302,6 +306,66 @@ def check_plan(plan, identities: dict, allowed: list[str]) -> list[dict]:
     return requests
 
 
+# Which lines of the version's own source ran.
+
+
+class LineRecorder:
+    """Records each line of the version's source folder the first time it runs.
+
+    Uses the standard library's sys.monitoring. Each place in the code reports
+    once and is then switched off, so code that runs again costs nothing more.
+    """
+
+    def __init__(self, tree: Path, source: Path):
+        self.tree = tree
+        self.source = os.path.normcase(str(source.resolve())) + os.sep
+        self.ran: dict[str, set[int]] = {}
+        self.names: dict[str, str | None] = {}  # file name as Python gives it -> path in the version, or None
+
+    def name_of(self, filename: str) -> str | None:
+        if filename not in self.names:
+            try:
+                path = Path(filename).resolve()
+            except (OSError, ValueError):
+                path = None
+            inside = path is not None and os.path.normcase(str(path)).startswith(self.source)
+            self.names[filename] = path.relative_to(self.tree).as_posix() if inside else None
+        return self.names[filename]
+
+    def on_line(self, code, line: int):
+        name = self.name_of(code.co_filename)
+        if name is not None and line > 0:
+            self.ran.setdefault(name, set()).add(line)
+        return sys.monitoring.DISABLE
+
+    def __enter__(self):
+        monitoring = sys.monitoring
+        monitoring.use_tool_id(monitoring.COVERAGE_ID, "run_requests")
+        monitoring.register_callback(monitoring.COVERAGE_ID, monitoring.events.LINE, self.on_line)
+        monitoring.set_events(monitoring.COVERAGE_ID, monitoring.events.LINE)
+        return self
+
+    def __exit__(self, *exc):
+        monitoring = sys.monitoring
+        monitoring.set_events(monitoring.COVERAGE_ID, 0)
+        monitoring.register_callback(monitoring.COVERAGE_ID, monitoring.events.LINE, None)
+        monitoring.free_tool_id(monitoring.COVERAGE_ID)
+        return False
+
+    def record(self, label: str, source_dir: str) -> dict:
+        return {
+            "type": "lines", "format": FORMAT, "label": label, "source_dir": source_dir,
+            "files": {name: sorted(lines) for name, lines in sorted(self.ran.items())},
+        }
+
+
+def write_lines(path: Path, record: dict) -> None:
+    try:
+        path.write_text(json.dumps(record, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    except OSError as error:
+        raise Stop("tool_error", "running", f"the lines file could not be written: {type(error).__name__}") from None
+
+
 # Loading the version.
 
 
@@ -485,6 +549,10 @@ def load(options, stack: ExitStack, writer: Writer):
     dataset_sha256 = hashlib.sha256(options.dataset.read_bytes()).hexdigest()
 
     writer.stage = "loading_version"
+    recorder = None
+    if getattr(options, "lines", None) is not None:
+        # Started before the version is imported, so lines that run at import count.
+        recorder = stack.enter_context(LineRecorder(tree, tree / settings["source_dir"]))
     version = Version(tree, settings, stack)
     own_seed = version.snapshot()
 
@@ -498,7 +566,7 @@ def load(options, stack: ExitStack, writer: Writer):
             "could_not_start", "loading_dataset",
             f"the dataset does not load into this version: {describe_error(error)}",
         ) from None
-    return settings, identities, requests, dataset, dataset_sha256, tree, version, own_seed
+    return settings, identities, requests, dataset, dataset_sha256, tree, version, own_seed, recorder
 
 
 def state_scope(settings: dict) -> dict:
@@ -506,7 +574,7 @@ def state_scope(settings: dict) -> dict:
 
 
 def describe(options, stack: ExitStack, writer: Writer) -> None:
-    settings, _, _, _, dataset_sha256, tree, version, own_seed = load(options, stack, writer)
+    settings, _, _, _, dataset_sha256, tree, version, own_seed, _ = load(options, stack, writer)
     starting = version.snapshot()
     writer.write({
         "type": "description", "format": FORMAT, "label": options.label, "isolation": ISOLATION,
@@ -521,7 +589,7 @@ def describe(options, stack: ExitStack, writer: Writer) -> None:
 
 
 def run(options, stack: ExitStack, writer: Writer) -> None:
-    settings, identities, requests, dataset, dataset_sha256, _, version, _ = load(options, stack, writer)
+    settings, identities, requests, dataset, dataset_sha256, _, version, _, recorder = load(options, stack, writer)
     starting = version.snapshot()
     starting_sha256 = fingerprint(starting)
     started = {
@@ -554,6 +622,9 @@ def run(options, stack: ExitStack, writer: Writer) -> None:
         except Exception as error:
             raise Stop("tool_error", "running", f"the state after '{request['id']}' could not be captured: {describe_error(error)}") from None
         writer.write(observation)
+    if recorder is not None:
+        # Written only when every request was sent, before the run is declared finished.
+        write_lines(options.lines, recorder.record(options.label, settings["source_dir"]))
     writer.write({"type": "run_finished", "observations": len(requests)})
 
 
@@ -571,6 +642,7 @@ def main(arguments: list[str]) -> int:
         if mode == "run":
             sub.add_argument("--plan", type=Path, required=True, help="the plan written by plan_requests.py")
             sub.add_argument("--order", choices=ORDERS, required=True)
+            sub.add_argument("--lines", type=Path, help="also write which lines of the version's source ran")
     options = parser.parse_args(arguments)
 
     try:

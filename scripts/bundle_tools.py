@@ -15,6 +15,8 @@ import json
 import os
 from pathlib import Path
 
+from changed_coverage import line_ranges
+
 OBSERVE = "observe"  # the supervisor's folder inside a prepared bundle
 # A bundle holding any of these is refused: the agent must never see answers.
 FORBIDDEN_FILES = {"answer.json", "case.json", "SCORING.md"}
@@ -649,6 +651,35 @@ def scope_section(comparison: dict) -> list[str]:
     return out
 
 
+def coverage_section(bundle: Bundle) -> list[str]:
+    out = ["Which changed lines of application source ran while the two versions were observed, measured by code."]
+    if not bundle.has("coverage.json"):
+        return out + ["coverage.json is not in the bundle, so it is not known whether the changed lines ran."]
+    try:
+        coverage = json.loads(bundle.text("coverage.json"))
+        totals = coverage["totals"]
+        out.append(f"Status: {coverage['status']}. "
+                   f"Reasons: {'; '.join(map(str, coverage.get('reasons') or [])) or 'none'}.")
+        out.append(f"Changed executable lines: {totals['changed']}. Ran: {totals['reached']}. "
+                   f"Did not run: {totals['unreached']}.")
+        unreached = [item for item in coverage["files"] if item.get("unreached")]
+        unknown = [item for item in coverage["files"] if item.get("unreached") is None]
+        if unreached:
+            out.append("Changed lines that did not run:")
+            out += [f"- {item['path']}: lines {line_ranges(item['unreached'])}" for item in unreached]
+        if unknown:
+            out.append("Changed lines for which it is not known whether they ran:")
+            out += [f"- {item['path']}: lines {line_ranges(item['changed'])}" for item in unknown]
+        if coverage.get("not_measured"):
+            out.append("Changed files not measured:")
+            out += [f"- {item['path']}: {item['reason']}" for item in coverage["not_measured"]]
+        out.append("What this measurement does not show:")
+        out += [f"- {limit}" for limit in coverage.get("limitations") or []]
+    except (ValueError, KeyError, TypeError):
+        out.append("coverage.json could not be read, so it is not known whether the changed lines ran.")
+    return out
+
+
 def tests_section(bundle: Bundle) -> list[str]:
     if not bundle.has("test-results.json"):
         return ["test-results.json is not in the bundle."]
@@ -702,6 +733,7 @@ def briefing(bundle: Bundle) -> str:
     parts.append("### Specification\n" + "\n".join(specification_section(comparison.get("specification") or {}, spans)))
     parts.append("### Not examined, and limits. Read these before concluding anything.\n"
                  + "\n".join(scope_section(comparison)))
+    parts.append("## Changed-line coverage: coverage.json\n" + "\n".join(coverage_section(bundle)))
     parts.append("## Test results: test-results.json\n" + "\n".join(tests_section(bundle)))
     parts.append("## Files in the bundle\n"
                  "Read them with read_file and search them with search_files. The observe/ folder holds the raw "

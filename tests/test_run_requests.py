@@ -938,6 +938,67 @@ def test_describe_redacts_credentials_too(shop_description):
         assert secret not in shop_description.everything
 
 
+# 9b. --lines: which lines of the version's own source ran.
+
+
+def line_of(tree: Path, text: str) -> int:
+    """The number of the one line in the shop's main.py that reads `text`, leading spaces aside."""
+    lines = (tree / "src" / "shop" / "main.py").read_text(encoding="utf-8").splitlines()
+    found = [number for number, line in enumerate(lines, 1) if line.strip() == text]
+    assert len(found) == 1, f"{len(found)} lines read {text!r}"
+    return found[0]
+
+
+def test_lines_records_the_source_lines_that_ran_including_at_import(version):
+    lines_file = version.outputs / "lines.json"
+    result = version.run(LIST, lines=lines_file)
+    assert result.exit_code == 0, result.explain()
+    recorded = json.loads(lines_file.read_text(encoding="utf-8"))
+    assert {key: recorded[key] for key in ("type", "format", "label", "source_dir")} == {
+        "type": "lines", "format": 1, "label": "after", "source_dir": "src",
+    }
+    ran = set(recorded["files"]["src/shop/main.py"])
+    assert line_of(version.tree, "return list(store.items.values())") in ran  # the requested route
+    assert line_of(version.tree, "def list_items() -> list[Item]:") in ran  # ran at import
+    assert line_of(version.tree, "item.stock = update.stock") not in ran  # a route never requested
+    assert recorded["files"]["src/shop/main.py"] == sorted(ran)
+
+
+def test_lines_names_only_the_versions_own_files_relative_to_its_folder(version):
+    lines_file = version.outputs / "lines.json"
+    assert version.run(LIST, lines=lines_file).exit_code == 0
+    text = lines_file.read_text(encoding="utf-8")
+    assert set(json.loads(text)["files"]) <= {"src/shop/__init__.py", "src/shop/main.py", "src/shop/store.py"}
+    assert str(version.tree) not in text and str(version.tree).replace("\\", "/") not in text
+    assert text.endswith("\n") and "\r" not in text
+
+
+def test_without_lines_no_lines_file_is_written(version):
+    assert version.run(LIST).exit_code == 0
+    assert not list(version.outputs.glob("*lines*"))
+
+
+def test_a_run_that_does_not_finish_writes_no_lines_file(tmp_path):
+    version = Version(tmp_path)
+    lines_file = version.outputs / "lines.json"
+    result = version.run(LIST, EXIT, TEXT, lines=lines_file)
+    assert result.exit_code == 7, result.explain()
+    assert not lines_file.exists()
+
+
+def test_a_refused_plan_writes_no_lines_file(version):
+    lines_file = version.outputs / "lines.json"
+    result = version.run(request("GET", "/items", identity="nobody"), lines=lines_file)
+    assert result.exit_code == 2, result.explain()
+    assert not lines_file.exists()
+
+
+def test_recording_lines_does_not_change_what_is_observed(version):
+    without = version.run(LIST, GET_ONE)
+    with_lines = version.run(LIST, GET_ONE, lines=version.outputs / "lines.json")
+    assert with_lines.text == without.text
+
+
 # 10. The real API.
 
 CREDENTIALS = ROOT / "evals" / "credentials.test-only.json"

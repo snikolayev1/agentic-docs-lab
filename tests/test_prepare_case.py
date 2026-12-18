@@ -13,6 +13,7 @@ import pytest
 from agent_bundle import diff_shown, write
 
 import bundle_tools
+import changed_coverage
 import prepare_case
 from bundle_tools import Bundle
 from drift_schema import Citation, citation_problem
@@ -89,6 +90,10 @@ def test_replace_allows_an_existing_custom_folder(tmp_path, fake_build, capsys):
 def test_a_new_custom_folder_needs_no_replace(tmp_path, fake_build):
     prepare_case.prepare("case-002", tmp_path / "new")
     assert fake_build == [(tmp_path / "new").resolve()]
+
+
+def test_a_bundle_without_coverage_json_is_reported_as_missing(tmp_path, fake_build):
+    assert prepare_case.prepare("case-002", tmp_path / "new")["coverage"] == "missing"
 
 
 def test_the_default_folder_is_replaced_as_before(tmp_path, fake_build, monkeypatch, capsys):
@@ -206,6 +211,37 @@ def test_preparing_a_case_adds_the_investigation_and_the_comparison(prepared):
     assert (root / "comparison.json").is_file() and (root / "observe" / "investigation.json").is_file()
     assert summary["investigation"] == "complete"
     assert summary["behavior"] == "differences_found"
+
+
+def test_preparing_a_case_measures_which_changed_lines_ran(prepared):
+    root, summary = prepared
+    coverage = json.loads((root / "coverage.json").read_text(encoding="utf-8"))
+    assert summary["coverage"] == coverage["status"]
+    assert coverage["totals"]["changed"] > 0
+    assert {"observe/before/lines.json", "observe/after/lines.json"} <= set(Bundle(root).files)
+    for item in coverage["files"]:
+        lines = (root / item["path"]).read_text(encoding="utf-8").splitlines()
+        for number in item["changed"]:
+            citation = Citation(path=item["path"], start_line=number, end_line=number, quote=lines[number - 1].strip())
+            assert citation_problem(citation, root) is None
+    assert "## Changed-line coverage: coverage.json" in bundle_tools.briefing(Bundle(root))
+
+
+@pytest.fixture(scope="module")
+def refactor(tmp_path_factory):
+    destination = tmp_path_factory.mktemp("prepared") / "case-003"
+    return destination, prepare_case.prepare("case-003", destination)
+
+
+def test_case_003_reached_every_changed_line_so_no_change_can_be_concluded(refactor):
+    # case-003 is a refactor: nothing differs, and every changed executable line ran while it was observed.
+    root, summary = refactor
+    assert (summary["investigation"], summary["behavior"], summary["coverage"]) == (
+        "complete", "no_differences_found", "complete")
+    coverage = json.loads((root / "coverage.json").read_text(encoding="utf-8"))
+    assert coverage["result"] == "all_reached", coverage["files"]
+    assert coverage["totals"]["unreached"] == 0 < coverage["totals"]["changed"]
+    assert changed_coverage.classification_when_nothing_differs(coverage) == ("no_change_detected", [])
 
 
 def test_the_prepared_bundle_holds_no_answer_key_or_scoring_material(prepared):

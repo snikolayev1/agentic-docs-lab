@@ -1,10 +1,11 @@
 """The rules a report must meet before the agent's run accepts it, and the report's new fields."""
 
+import copy
 import json
 from pathlib import Path
 
 import pytest
-from agent_bundle import citation, good_report, make_bundle
+from agent_bundle import citation, good_report, make_bundle, write
 from pydantic import ValidationError
 
 from bundle_tools import Bundle
@@ -212,7 +213,68 @@ def no_change(**changes):
     return report
 
 
+# coverage.json as scripts/changed_coverage.py writes it: complete, and every changed line ran.
+COMPLETE = {
+    "type": "changed_line_coverage", "format": 1, "status": "complete", "reasons": [], "result": "all_reached",
+    "source_dir": "src", "totals": {"changed": 1, "reached": 1, "unreached": 0},
+    "files": [{"path": "after/src/shop/app.py", "version": "after", "changed": [1], "reached": [1], "unreached": []}],
+    "not_measured": [], "limitations": ["A line that ran is not proof that its behavior was observed."],
+}
+MISSING = object()
+
+
+def covered(bundle, coverage=COMPLETE) -> Bundle:
+    """The bundle again, with this coverage.json, or none for MISSING. Text is written as it is."""
+    if coverage is not MISSING:
+        write(bundle.root / "coverage.json", coverage if isinstance(coverage, str) else json.dumps(coverage, indent=2))
+    return Bundle(bundle.root)
+
+
+COVERAGE_STATES = {
+    "missing": (MISSING, "coverage.json is missing"),
+    "not json": ("{not json\n", "could not be read"),
+    "not a coverage record": (json.dumps(["a list"]), "not a changed-line coverage record"),
+    "incomplete": (COMPLETE | {"status": "incomplete", "reasons": ["observe/after/lines.json is missing"]},
+                   "observe/after/lines.json is missing"),
+    "a changed line did not run": (
+        COMPLETE | {"result": "some_unreached", "totals": {"changed": 1, "reached": 0, "unreached": 1},
+                    "files": [{**COMPLETE["files"][0], "reached": [], "unreached": [1]}]},
+        "after/src/shop/app.py did not run"),
+    "not known which lines ran": (
+        COMPLETE | {"files": [{**COMPLETE["files"][0], "reached": None, "unreached": None}]},
+        "not recorded which changed lines ran"),
+}
+
+
+def test_complete_coverage_with_every_changed_line_run_permits_no_change(bundle):
+    assert problems(covered(bundle), no_change(), clean(comparison_of(bundle))) == []
+
+
+@pytest.mark.parametrize("coverage, fragment", COVERAGE_STATES.values(), ids=COVERAGE_STATES.keys())
+def test_no_change_is_refused_unless_coverage_shows_every_changed_line_ran(bundle, coverage, fragment):
+    found = problems(covered(bundle, coverage), no_change(), clean(comparison_of(bundle)))
+    assert len(found) == 1, found
+    assert found[0].startswith("no_change_detected") and fragment in found[0]
+
+
+@pytest.mark.parametrize("coverage, _", COVERAGE_STATES.values(), ids=COVERAGE_STATES.keys())
+def test_coverage_does_not_restrict_the_other_classifications(bundle, coverage, _):
+    reached = covered(bundle, coverage)
+    assert problems(reached, good_report()) == []  # intended_change
+    for classification in ("needs_clarification", "potential_regression"):
+        assert problems(reached, awaiting(classification)) == []
+
+
+def test_a_refused_no_change_is_reported_not_rewritten(bundle):
+    report = no_change()
+    before = copy.deepcopy(report)
+    accepted, found = check_report(report, covered(bundle, MISSING), clean(comparison_of(bundle)))
+    assert accepted is None and found
+    assert report == before
+
+
 def test_no_change_is_accepted_only_when_everything_was_compared_and_nothing_differed(bundle):
+    bundle = covered(bundle)
     assert problems(bundle, no_change(), clean(comparison_of(bundle))) == []
     one_problem(bundle, no_change(), "behavior result is differences_found")
     spec_only = clean(comparison_of(bundle))
@@ -227,6 +289,7 @@ def test_no_change_is_accepted_only_when_everything_was_compared_and_nothing_dif
 
 
 def test_no_change_lists_no_findings_and_says_what_was_not_examined(bundle):
+    bundle = covered(bundle)
     comparison = clean(comparison_of(bundle))
     one_problem(bundle, no_change(findings=good_report()["findings"]), "may not list findings", comparison)
     one_problem(bundle, no_change(not_examined=[]), "at least one not_examined", comparison)
