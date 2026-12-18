@@ -37,11 +37,13 @@ def jaccard(a: set, b: set) -> float:
 def consistency(scores: list[dict]) -> dict:
     labels = [s["classification"]["reported"] or NO_REPORT for s in scores]
     agreement = Counter(labels).most_common(1)[0][1] / len(labels)
+    reports = sum(1 for s in scores if s["report"])
     sets = [set(s.get("key_locations_found", {}).get("required", []))
             | set(s.get("key_locations_found", {}).get("optional", [])) for s in scores]
     pairs = list(combinations(sets, 2))
-    overlap = sum(jaccard(a, b) for a, b in pairs) / len(pairs) if pairs else None
-    return {"trials": len(scores), "agreement": agreement, "location_overlap": overlap}
+    # With no report at all there are no locations to agree on: not perfect agreement, no measure.
+    overlap = sum(jaccard(a, b) for a, b in pairs) / len(pairs) if pairs and reports else None
+    return {"trials": len(scores), "reports": reports, "agreement": agreement, "location_overlap": overlap}
 
 
 def method_group(split: str, method: str, records: list[dict]) -> dict:

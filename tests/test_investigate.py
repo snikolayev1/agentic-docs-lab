@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -402,3 +403,105 @@ def test_the_env_example_holds_only_a_placeholder():
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^ANTHROPIC_API_KEY=\s*$", example, re.M) or "ANTHROPIC_API_KEY=your-key-here" in example
     assert "sk-ant" not in example
+
+
+# --- 4.1 corrections: evidence, the report limit, requests and writes -------------------------------------
+
+
+def not_compared(comparison, status, reason):
+    comparison["investigation"]["status"] = status
+    comparison["behavior"] = {"result": "not_compared", "reason": reason, "runs": None, "tested": None,
+                              "totals": None, "access": [], "groups": []}
+
+
+def invalid_investigation(comparison):
+    not_compared(comparison, "invalid", "not compared: the investigation is invalid")
+    comparison["specification"]["before_vs_after"]["result"] = "not_compared"
+
+
+def incomplete_investigation(comparison):
+    not_compared(comparison, "incomplete", "not compared: the investigation is incomplete")
+
+
+REFUSED = good_report(classification_evidence=[])  # breaks a report rule, so the check refuses it
+
+
+def test_an_invalid_investigation_never_reaches_the_model(tmp_path, settings, capsys):
+    # Before the 4.1 corrections the loop briefed the model on it (review probe B; design/comparer.md forbids it).
+    bundle = Bundle(make_bundle(tmp_path / "bundle", edit_comparison=invalid_investigation))
+    client = FakeClient(submit())
+    with pytest.raises(investigate.Refused, match="invalid"):
+        investigate.investigate(bundle, tmp_path / "out", settings, "PROMPT TEXT", client)
+    assert client.calls == [] and not (tmp_path / "out").exists()
+
+    def factory(key, settings):
+        raise AssertionError("the API must not be called")
+
+    code = investigate.main(["--bundle", str(bundle.root), "--output", str(tmp_path / "out"),
+                             "--env-file", str(env_file(tmp_path))], client_factory=factory)
+    assert code == 2 and "invalid" in json.loads(capsys.readouterr().out.strip().splitlines()[-1])["reason"]
+
+
+def test_incomplete_evidence_still_reaches_the_model(tmp_path, settings):
+    # Partial evidence is evidence: a case may need a human's answer. The rules forbid concluding "no change" from it.
+    bundle = Bundle(make_bundle(tmp_path / "bundle", edit_comparison=incomplete_investigation))
+    stopped = reply(text("Nothing to add."), stop="end_turn")
+    record, client, _ = run(bundle, tmp_path, settings, stopped, stopped)
+    assert record["status"] == "no_report" and len(client.calls) == 2
+
+
+def test_a_fourth_report_in_one_response_is_not_accepted(bundle, tmp_path, settings):
+    # Before the 4.1 corrections the loop went on after the third refusal and accepted the next submission.
+    response = reply(*[tool("submit_report", REFUSED, f"s{n}") for n in (1, 2, 3)], tool("submit_report", good_report(), "s4"))
+    record, client, output = run(bundle, tmp_path, settings, response)
+    assert record["status"] == "report_rejected" and len(record["report_attempts"]) == 3
+    assert not (output / "report.json").exists() and len(client.calls) == 1
+
+
+def test_nothing_runs_after_the_last_refused_report(bundle, tmp_path, settings):
+    response = reply(*[tool("submit_report", REFUSED, f"s{n}") for n in (1, 2, 3)],
+                     tool("read_file", {"path": "after/docs/items.md"}, "r1"))
+    record, _, output = run(bundle, tmp_path, settings, response)
+    assert record["status"] == "report_rejected" and "read_file" not in record["tool_calls"]
+    assert [event["name"] for event in events(output) if event["event"] == "tool"] == ["submit_report"] * 3
+
+
+def test_the_report_limit_holds_across_responses(bundle, tmp_path, settings):
+    script = [reply(tool("submit_report", REFUSED, "s1"), tool("submit_report", REFUSED, "s2")),
+              reply(tool("submit_report", REFUSED, "s3"), tool("submit_report", good_report(), "s4"))]
+    record, client, output = run(bundle, tmp_path, settings, *script)
+    assert record["status"] == "report_rejected" and len(record["report_attempts"]) == 3 and len(client.calls) == 2
+    assert not (output / "report.json").exists()
+
+
+def test_the_run_record_counts_the_requests_sent_and_answered(bundle, tmp_path, settings):
+    # The harness tells a request that may have been charged from one that was answered by these counts.
+    record, _, _ = run(bundle, tmp_path, settings, SEARCH, RuntimeError("connection reset"))
+    assert record["status"] == "api_error" and record["api_requests"] == {"sent": 2, "answered": 1}
+    record, _, _ = run(bundle, tmp_path / "again", settings, SEARCH, submit())
+    assert record["api_requests"] == {"sent": 2, "answered": 2}
+
+
+def test_every_model_that_answered_is_recorded(bundle, tmp_path, settings):
+    # Before the 4.1 corrections served_by kept only the last model, so a change of model mid-run went unseen.
+    record, _, output = run(bundle, tmp_path, settings, {**SEARCH, "model": "another-model"}, submit())
+    assert record["served_models"] == ["another-model", "claude-opus-5-5"]
+    assert [event["model"] for event in events(output) if event["event"] == "response"] == ["another-model", "claude-opus-5-5"]
+
+
+def test_the_default_client_takes_its_retry_count_from_the_caller():
+    client = investigate.default_client("sk-ant-not-a-real-key", {"request_timeout_seconds": 5}, max_retries=0)
+    assert client.max_retries == 0  # making a client sends nothing
+
+
+def test_an_output_file_is_replaced_whole_or_not_at_all(tmp_path, monkeypatch):
+    path = tmp_path / "run.json"
+    investigate.write_atomically(path, "first\n")
+
+    def fail(source, target):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        investigate.write_atomically(path, "second\n")
+    assert path.read_text(encoding="utf-8") == "first\n" and [p.name for p in tmp_path.iterdir()] == ["run.json"]

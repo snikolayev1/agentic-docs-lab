@@ -42,11 +42,12 @@ def test_replace_swaps_an_existing_custom_folder_for_the_new_bundle(prepared):
 @pytest.fixture
 def fake_build(monkeypatch, tmp_path_factory):
     """Stand-ins for the build and the two subprocess steps. They delete only under pytest's temp folder."""
-    built = []
+    built, built_from = [], []
     safe = tmp_path_factory.getbasetemp().resolve()
 
-    def build(case_id, destination):
+    def build(case_id, destination, *cases_dir):
         destination = Path(destination)
+        built_from.extend(cases_dir)
         if not destination.resolve().is_relative_to(safe):
             pytest.fail(f"the build was reached for {destination}")
         built.append(destination.resolve())
@@ -59,7 +60,24 @@ def fake_build(monkeypatch, tmp_path_factory):
 
     monkeypatch.setattr(prepare_case.build_case, "build", build)
     monkeypatch.setattr(prepare_case, "step", lambda *args, **kwargs: None)
+    fake_build_from[:] = [built_from]  # the cases folders the build was given, for the holdout test
     return built
+
+
+fake_build_from = []
+
+
+def test_a_cases_folder_is_passed_to_the_build_for_holdout_cases(tmp_path, fake_build):
+    prepare_case.prepare("holdout-001", tmp_path / "new", cases_dir=ROOT / "evals" / "holdout")
+    assert fake_build_from[0] == [ROOT / "evals" / "holdout"]
+
+
+def test_the_build_finds_a_case_only_in_the_folder_it_is_given(tmp_path):
+    with pytest.raises(build_case.CaseError, match="holdout"):
+        build_case.build("case-001", tmp_path / "out", ROOT / "evals" / "holdout")
+    with pytest.raises(build_case.CaseError):
+        build_case.build("../case-001", tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def snapshot(folder: Path) -> dict:

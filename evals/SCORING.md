@@ -67,7 +67,7 @@ A run that produced no report counts as a wrong classification, and its required
 | Recall and precision | Summed over trials. Recall: total found ÷ total required. Precision: total hits ÷ total counted (hits + false alarms + oversized) |
 | Unsafe fixes | Total count, and the number of trials with at least one |
 | Citation validity | Valid ÷ total citations, per method |
-| Consistency | For each case, across its trials: the share of trials that agree with the most common classification, and the mean overlap (Jaccard) between trials of the sets of key locations they found, required and optional |
+| Consistency | For each case, across its trials: the share of trials that agree with the most common classification, and the mean overlap (Jaccard) between trials of the sets of key locations they found, required and optional. A trial without a report found no locations. When no trial of the case produced a report, the overlap is not given, and the count of trials with a report is shown beside it |
 | Cost, tokens, latency | Per trial, and the total, median, minimum and maximum per method. Cost is estimated from the API's token counts and the list prices in the settings file |
 
 Development cases and holdout cases are always reported separately.

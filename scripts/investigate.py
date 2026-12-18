@@ -26,6 +26,7 @@ says why); 2 the inputs were refused and nothing was sent to the API.
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -89,10 +90,11 @@ def read_api_key(env_file: Path) -> str | None:
     return None
 
 
-def default_client(key: str, settings: dict):
+def default_client(key: str, settings: dict, max_retries: int = 2):
+    """The SDK client. Its own retries are requests this loop never sees; an evaluation turns them off."""
     import anthropic
 
-    return anthropic.Anthropic(api_key=key, max_retries=2, timeout=settings["request_timeout_seconds"])
+    return anthropic.Anthropic(api_key=key, max_retries=max_retries, timeout=settings["request_timeout_seconds"])
 
 
 def count(value) -> int:
@@ -146,7 +148,13 @@ class Examined:
 
 
 def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, secrets=()) -> dict:
-    """Run the loop on `bundle` and write the outputs into `output`. Returns the run record."""
+    """Run the loop on `bundle` and write the outputs into `output`. Returns the run record.
+
+    Refused, before anything is sent, when the evidence may not go to a model (an invalid investigation).
+    """
+    problems = bundle_tools.evidence_problems(bundle)
+    if problems:
+        raise Refused("the evidence may not go to a model: " + "; ".join(problems))
     output = Path(output)
     prices = settings["prices_usd_per_million_tokens"]
     comparison = bundle.comparison()
@@ -165,7 +173,9 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
     usage = dict.fromkeys(("input", "output", "cache_write", "cache_read"), 0)
     cost, turns, reminders, warned = 0.0, 0, 0, False
     status = reason = limit = report = served_by = None
-    attempts, tool_calls = [], {}
+    attempts, tool_calls, served_models = [], {}, []
+    # Sent but not answered means the request may have been charged with no usage to show for it.
+    requests = {"sent": 0, "answered": 0}
     examined = Examined()
 
     def stop(new_status, why, which=None):
@@ -177,14 +187,19 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
             stop("budget_exhausted", f"the run reached its limit of {settings['max_turns']} turns", "turns")
             break
         turns += 1
+        requests["sent"] += 1
         try:
             response = client.messages.create(**base, messages=messages)
         except Exception as error:  # every API or network failure ends the run the same way
             stop("api_error", f"{type(error).__name__}: {error}")
             break
+        requests["answered"] += 1
         content = list(get(response, "content") or [])
         stop_reason = get(response, "stop_reason")
-        served_by = get(response, "model") or served_by
+        model = get(response, "model")
+        served_by = model or served_by
+        if model and model not in served_models:
+            served_models.append(model)
         reported = get(response, "usage")
         this_turn = {"input": count(get(reported, "input_tokens")), "output": count(get(reported, "output_tokens")),
                      "cache_write": count(get(reported, "cache_creation_input_tokens")),
@@ -193,7 +208,7 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
             usage[kind] += this_turn[kind]
         spent = turn_cost(this_turn, prices)
         cost += spent
-        trace.append({"event": "response", "turn": turns, "stop_reason": stop_reason,
+        trace.append({"event": "response", "turn": turns, "model": model, "stop_reason": stop_reason,
                       "content": [block_record(block) for block in content],
                       "usage": this_turn, "cost_usd": round(spent, 6), "total_cost_usd": round(cost, 6)})
         messages.append({"role": "assistant", "content": content})
@@ -221,11 +236,17 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
             reply = []
             too_many = len(calls) > settings["max_tool_calls_per_turn"]
             for call in calls:
+                if status is not None:  # the run has ended: nothing after the last report is run or checked
+                    break
                 name, arguments, call_id = get(call, "name"), get(call, "input"), get(call, "id")
                 tool_calls[name] = tool_calls.get(name, 0) + 1
                 if too_many:
                     text, is_error = (f"Refused: more than {settings['max_tool_calls_per_turn']} tool calls in one "
                                       "turn, so none of them were run. Make fewer calls a turn."), True
+                elif name == "submit_report" and len(attempts) >= settings["max_report_attempts"]:
+                    # Unreachable while the run ends at the last refusal; kept so the limit holds if that changes.
+                    stop("report_rejected", f"{len(attempts)} reports were refused")
+                    break
                 elif name == "submit_report":
                     accepted, problems = check_report(arguments, bundle, comparison)
                     attempts.append({"attempt": len(attempts) + 1, "accepted": accepted is not None,
@@ -286,6 +307,8 @@ def investigate(bundle: Bundle, output, settings: dict, prompt: str, client, sec
         "limit_reached": limit,
         "model": settings["model"],
         "served_by": served_by,
+        "served_models": served_models,
+        "api_requests": requests,
         "effort": settings["effort"],
         "bundle": bundle.root.name,
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
@@ -405,9 +428,22 @@ def write_outputs(output: Path, record: dict, trace: list, report, bundle: Bundl
         run = run.replace(secret, SECRET_REMOVED)
     texts["run.json"] = scrub_paths(run, bundle)[0]
     output.mkdir(parents=True, exist_ok=True)
-    for name, text in texts.items():
-        (output / name).write_text(text, encoding="utf-8", newline="\n")
+    for name, text in texts.items():  # run.json last: a reader that finds it finds the rest whole
+        write_atomically(output / name, text)
     return record
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write `text` to a temporary file beside `path`, then put it in place: a reader sees all of it or none."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.writing")
+    try:
+        temporary.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 
 # --- Command line --------------------------------------------------------------------------
@@ -434,8 +470,9 @@ def main(argv=None, client_factory=None) -> int:
     args = parser.parse_args(argv)
     try:
         bundle = Bundle(args.bundle)
-        if not bundle.has("comparison.json"):
-            raise Refused("the bundle has no comparison.json: prepare the case with scripts/prepare_case.py")
+        problems = bundle_tools.evidence_problems(bundle)
+        if problems:
+            raise Refused("the evidence may not go to a model: " + "; ".join(problems))
         settings = load_settings(args.settings)
         prompt = Path(args.prompt).read_text(encoding="utf-8")
         if args.show_briefing:

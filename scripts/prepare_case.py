@@ -76,14 +76,14 @@ def checked_destination(case_id: str, given: Path, replace: bool) -> Path:
     return target
 
 
-def prepare(case_id: str, destination: Path, replace: bool = False) -> dict:
+def prepare(case_id: str, destination: Path, replace: bool = False, cases_dir: Path | None = None) -> dict:
     """Build, observe and compare `case_id` into `destination`.
 
     The default destination, work/<case>, is replaced. Any other existing folder only with `replace`.
     """
     destination = checked_destination(case_id, Path(destination), replace)
     try:
-        tests = build_case.build(case_id, destination)
+        tests = build_case.build(case_id, destination, *([cases_dir] if cases_dir else []))
     except build_case.CaseError as error:
         raise PrepareError(str(error)) from None
     # The supervisor exits 1 for an investigation that is not complete. That is
