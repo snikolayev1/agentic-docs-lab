@@ -367,8 +367,9 @@ def test_the_command_refuses_bad_inputs_before_calling_the_api(bundle, tmp_path,
 # --- The prompt and the settings ----------------------------------------------------------------------
 
 
-def test_the_prompt_holds_general_rules_and_no_facts_about_the_cases():
-    prompt = (ROOT / "agent" / "prompt.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("name", ["prompt.md", "oneshot_prompt.md"])
+def test_the_prompt_holds_general_rules_and_no_facts_about_the_cases(name):
+    prompt = (ROOT / "agent" / name).read_text(encoding="utf-8")
     for fact in ["Skerry", "/v1", "Viewer", "SecurityReader", "SecurityAdmin", "findings.md", "quickstart",
                  "roles-and-permissions", "auth.py", "main.py", "lab-", "403", "PATCH"]:
         assert fact not in prompt, fact

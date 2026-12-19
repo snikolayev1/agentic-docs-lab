@@ -13,9 +13,9 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it. 4.3 (deterministic baseline) built on `phase-4/deterministic-baseline`, for review |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it. 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) built on `phase-4/oneshot-baseline`, for review; its real-call check waits for paid activation |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
-| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`). Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
+| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`), refined for GitHub readers in the 4.4 PR. Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
 The demo and the evaluated version are different claims. A working demo says nothing about accuracy.
 
@@ -1509,13 +1509,60 @@ Before making the repository public, the owner asked for a review of every commi
 
 **Not verified:** the baseline's accuracy. Its development outputs are scored in 4.5, and only the holdouts are blind for it.
 
+### 2026-12-19, 4.4: the one-shot baseline
+
+The owner merged 4.3 as PR #16 (`7a547b7`) and asked for 4.4 in one batch, with no real call. `scripts/baseline_oneshot.py` is the second baseline: one Claude call with no tools, answering with a report in structured output. Its context, request, outcomes and limits are in `design/evaluation.md`, "The one-shot baseline (4.4)".
+
+**Decisions**
+- **One gated entry point.** The baseline has no paid command line. `--show-context` prints the message and sends nothing. Paid runs go only through `run_eval.py run --methods oneshot`, which, like the agent, is refused while paid execution is off, before anything of the method is read. The module never reads a key or builds a client: it calls the `spending.Session` it is given.
+- **The agent's settings, its own prompt.** Same model, effort, 16,000-token output limit and $2 cap. `agent/oneshot_prompt.md` is the agent's prompt adapted to one answer with no tools. The prompt test now covers both prompts.
+- **The agent's briefing, unchanged.** The one-shot context reuses it, minus its file list, with a long diff given in full. `bundle_tools` is not changed, so the agent's briefing stays byte-identical. The briefing still mentions the agent's tools and `comparison.json` line spans, and the prompt says these are material the baseline cannot see.
+- **Schema-checked only when written.** The answer is validated against `Report`. The report rules are applied at scoring (`check_rules=True`), because the baseline gets one attempt and no feedback.
+- **Structured output limits.** The schema is built by hand from the `Report` model: every object strict, nothing structured output rejects (no length limits). A test checks that its fields equal the model's. Forced tool choice was not an option: this model rejects it.
+- **Recorded byte for byte.** `request.json` is the request as passed to the client, `context.md` is its message, and `run.json` holds both hashes and the list of files whose text was sent.
+- **The byline.** `investigate.render_report` gained a `byline` parameter, so the one-shot report says how it was written. The agent's output is unchanged.
+- **Design wording corrected.** `design/evaluation.md` said the two model methods differ "in how they get information, not in what they may get". Its own information table contradicts that, so it now says they differ in both, as the README already did.
+
+**How it was built**
+- The 27 first baseline tests were written before the module, but first run after it, with one wrong line number fixed in a test. The same process note as 4.3. The harness tests and the prompt test were run before the harness change: 3 of the 5 selected failed (no `oneshot_method`, `PLANNED` still naming it), and the 2 prompt tests passed because the prompt already existed.
+- **Broken copies: 44 written, 40 caught at first.** The four missed were test gaps: a test file the diff changes, failing records that are not adjacent, a second text block in the answer, and a path in the model's answer. With a test for each, **44 of 44 are caught**. They cover the context selection, the request, the schema, answer reading, every stop reason, gate refusals, API failures, cost, secrets, paths, the recorded bytes, the byline, the command line, the harness wiring and both prompt checks. The copy left out `evals/holdout/`.
+- **On real bundles.** case-001 and case-002 were prepared afresh in a scratch folder and `--show-context` was run on each. Both contexts are about 31,000 characters, with every expected section. In case-002, all four failing test records were extracted, with a gap marker between them, and their line numbers match `test-results.json`. No home path appears. `run_eval.py run --methods oneshot` on this repository is refused with exit code 2 and creates nothing.
+
+**README.** Refined for readers who find the project on GitHub, as the owner asked, in this PR:
+- a short status near the top, in place of the status table and its definitions
+- the test results moved to "Run the tests"
+- the account of the 4.2 review removed (it stays in this log, under "PR #14 review")
+- the roadmap as In progress, Next and Future directions
+- the About section folded into the overview, with the license line kept
+- the one-shot baseline added to the stages, methods, getting started, security notes and layout
+
+The activation steps moved to `design/evaluation.md`, "Turning paid execution on". The Phase 5 prerequisites stay in "Open questions" below. All 32 links resolve.
+
+**The owner's refinements, after the first review.** The owner approved 4.4 in principle and asked for five things:
+- **The question.** The evaluation question now reads: "Does an agent that can investigate product evidence using tools outperform a single model call working from a predefined selection of evidence?" The second half of the old question, about conventional automation, stays as its own sentence, because the deterministic baseline answers it. The README states both.
+- **Attribution.** `design/evaluation.md` and the README now say it outright: the agent reaches more evidence and gets feedback and three attempts, so a difference in results cannot be attributed solely to agentic reasoning. Claims about why one method did better are labelled as interpretation.
+- **Real versus offline.** The README said the whole workflow "has run for real". That was the Phase 3 agent. Since then its briefing and limits changed and every call goes through the spending gate, so the current code has made no real call. The status now separates what was demonstrated with real API calls from what is tested offline, and the limitations say that nothing since Phase 3 has been checked against the real API.
+- **Final review.** One defect, in my code: `context_files` in `run.json` left out `test-results.json` when every test passed, though the briefing always summarizes it, and its docstring said "beyond the briefing's summary" while listing two files that appear only in the summary. Nothing tested it. It now lists the five files the briefing reads (when present), then the docs and changed source. The test was written first and shown failing, and 2 broken copies were added: 46 of 46 are caught. Other things checked and found right: a refused reservation reaches the baseline as `GateFault` and is recorded as nothing sent; the response record's predicted fields match the gate's names; the request sets nothing the gate does not allow, and leaves thinking at the model's default, like the agent; the prompt labels everything in the message as data.
+- **Blockers.** See "Next steps". Nothing in the code blocks the first paid run. The risk worth knowing: the gate's check after an answer has never seen a real response. If a real response reports a `service_tier`, `speed` or `inference_geo` value outside its short list, the run stops and is flagged, counted conservatively, and waits for the owner's review. That fails closed, at the cost of one request.
+
+**Activation order, and a blocker found while checking it.** The owner approved the offline implementation and kept both evaluation questions. My summary put the key after `init` and `check-prices`, and the design put it before them. The code needs the key only for a paid run, and the switch for nothing but a paid run. So there is now one order, in `design/evaluation.md` and the README: everything that can be prepared while the code still refuses comes first (provider limit, key, `init`, price check), and the switch is the last change.
+
+Checking that order showed what I had said was not a blocker was one. Three tests (`test_activation_runs_from_the_command_line...`, `test_investigate_refuses_before_the_key...`, `test_run_cases_refuses_before_preparing...`) tested refusals with the switch off, but relied on its committed value instead of setting it. The activation commit would have failed them, here and in CI. I found them by running the suite in two scratch copies with no `.git`, no `.env` and no key, one with the switch on. Exactly four tests failed only with it on: those three and the guard on the committed switch. The three now set the switch themselves. The guard stays, and the activation commit changes its line with the two constants. With that commit simulated in the copy, its failures were identical to the copy that is off: 38, all from the missing Git history.
+
+**Full suite, final:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1154 passed and 1 skipped (the link test), in 5 min 36 s, after the refinements: one more test than the first round. Run again after the three test fixes: 1154 passed and 1 skipped, in 5 min 1 s.
+
+**Full suite (first round):** `.\.venv\Scripts\python.exe -m pytest -q` gave 1153 passed and 1 skipped (the link test), in 5 min 17 s, before the refinements below. It was 1120 and 1 on `main`: 30 baseline tests are new, the harness gained 2 tests net (the refusal-by-name test was replaced), and the prompt test now runs for both prompts. The log, README and design edits made while it ran touch no tested file.
+
+**Not verified:** a real call. The structured-output request has never been sent, so whether the API accepts this schema, and what the answer costs, are unknown until the activation run.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner reviews and merges the 4.3 pull request.
-2. The owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console.
-3. Cases 005–008, then 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
+1. The owner reviews and merges the 4.4 pull request.
+2. The owner activates paid execution (`design/evaluation.md`, "Turning paid execution on"): the provider-side limit and the key in `.env`, `init`, a price check, then the commit that turns it on.
+3. The 4.4 acceptance check: one one-shot run on case-001 through the harness, its recorded request and answer inspected, and its estimate compared with the Console.
+4. Cases 005–008, then 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 
