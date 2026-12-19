@@ -1,0 +1,35 @@
+diff --git a/src/skerry/auth.py b/src/skerry/auth.py
+index 01345a2..6cd051c 100644
+--- a/src/skerry/auth.py
++++ b/src/skerry/auth.py
+@@ -30,17 +30,24 @@ FAKE_TOKENS = {
+ bearer_scheme = HTTPBearer(auto_error=False)
+ 
+ 
++def _unauthorized() -> HTTPException:
++    """The 401 for a request we cannot tie to a role, whatever the reason."""
++    return HTTPException(
++        status_code=401,
++        detail="Missing or invalid bearer token",
++        headers={"WWW-Authenticate": "Bearer"},
++    )
++
++
+ def authenticate(
+     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+ ) -> Role:
+     """Authentication: who is calling? Responds 401 if we can't tell."""
+-    role = FAKE_TOKENS.get(credentials.credentials) if credentials else None
++    if credentials is None:
++        raise _unauthorized()
++    role = FAKE_TOKENS.get(credentials.credentials)
+     if role is None:
+-        raise HTTPException(
+-            status_code=401,
+-            detail="Missing or invalid bearer token",
+-            headers={"WWW-Authenticate": "Bearer"},
+-        )
++        raise _unauthorized()
+     return role
+ 
+ 
