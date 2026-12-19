@@ -1,0 +1,51 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: the only behavior differences are on GET /v1/summary. It changed from 404 to 401 for anonymous and invalid-token callers, and from 404 to 200 for Viewer, SecurityReader and SecurityAdmin. The specification adds that path and the FindingSummary schema with low, medium, high and critical. The pull request states each of these specifically: the new endpoint, its fields, access for any authenticated caller, and no change to existing endpoints. All 19 changed executable lines ran and 74 tests passed. Inferred: no existing doc line becomes false. Authentication.md's statement that every /v1 endpoint needs a bearer token still holds. The docs are incomplete, though: the new endpoint, its response and its access appear nowhere. Not verified: roles outside the five tested identities, and response body values beyond what the source and tests show.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "New: `GET /v1/summary` returns the number of findings at each severity, as `low`, `medium`, `high` and `critical`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Any authenticated caller can use it, as with listing findings"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "Existing endpoints do not change"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 90,
+      "end_line": 97,
+      "quote": "dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "after/src/skerry/models.py",
+      "start_line": 44,
+      "end_line": 50,
+      "quote": "class FindingSummary(BaseModel):"
+    }
+  ],
+  "not_examined": [
+    "Roles other than the five tested identities (anonymous, invalid-token, Viewer, SecurityReader, SecurityAdmin).",
+    "State outside the assets and findings collections; nothing else was reset or captured.",
+    "The comparison.json response bodies for the summary endpoint. The briefing summarizes them but this message does not include them.",
+    "Server URL behavior; requests ran in process through a test client.",
+    "Source files not changed by the diff, such as skerry/auth.py, and the seed data.",
+    "Order-dependence beyond the supervisor's order check."
+  ],
+  "undocumented": [
+    "GET /v1/summary is not documented anywhere in after/docs. Missing are the operation, its response object (integer fields low, medium, high and critical), an example request and response, and the 401 for a missing or invalid token.",
+    "The 'Permissions by role' table in reference/roles-and-permissions.md has no row for counting findings by severity. Per the source and tests, all three roles may call it.",
+    "The 'API reference' list in index.md does not mention the summary endpoint."
+  ]
+}

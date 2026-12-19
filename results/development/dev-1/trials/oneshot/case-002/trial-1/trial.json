@@ -1,0 +1,36 @@
+{
+  "bundle_sha256": "9693c118d09f9fcff9c84887090fa810a05ca8e4068e94a545f3c9aeb6d8fdd4",
+  "case": "case-002",
+  "error": null,
+  "evaluation": "dev-1",
+  "finished_at": "2026-12-19T20:44:32+00:00",
+  "format": 1,
+  "ledger": {
+    "counted_usd": "0.113092",
+    "estimated_cost_usd": "0.113092",
+    "ledger_id": "1fb7727fc00e193eb2996f1fedfb2548",
+    "reserve_seq": 13,
+    "run": "eval/development/dev-1/oneshot/case-002/trial-1",
+    "settle_seq": 14
+  },
+  "manifest_sha256": "26af695c323a5f006b52c36f045a2820037bf9c2775cbdcb528627e8b9941c51",
+  "max_cost_usd": 2.0,
+  "method": "oneshot",
+  "outputs": {
+    "context.md": "e22b7d9c1691875f696a38386e876f914b56bd756560baa6e56ae10945ab2655",
+    "report.json": "c68b704a941678c29dfc73c287ff1cb24216ea503602e49080a982f75936f175",
+    "report.md": "b43646dc5ba3a6f938c0dd190b6866c0d88cfe17a0a18610fc4509c40495b035",
+    "request.json": "0fdbcdfcb5e892cbbf283a8098cf5e914c54e117f7a3a3cbffb81ff0543435cb",
+    "response.json": "b8a0bfada218c7e1a3cd7609488177c0c549a29c543df9e0091858d1575c649d",
+    "run.json": "da8d6a55e42b1cc957560d126b80b00da1b50671ab7b0beb2a09eeac71908cce"
+  },
+  "paid": true,
+  "run_status": "report_accepted",
+  "split": "development",
+  "started_at": "2026-12-19T20:44:12+00:00",
+  "status": "finished",
+  "stop_reason": null,
+  "trial": 1,
+  "type": "trial",
+  "wall_seconds": 20.786
+}

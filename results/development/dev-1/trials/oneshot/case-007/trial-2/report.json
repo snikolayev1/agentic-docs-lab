@@ -1,0 +1,129 @@
+{
+  "classification": "potential_regression",
+  "summary": "Known: the PR describes the new 404 messages for GET asset and GET finding, and the source and comparison match that description. The change also removed authentication from GET /v1/findings/{finding_id}. Anonymous and invalid-token callers went from 401 to 200 (or 404), and the OpenAPI security and 401 entries were removed. The PR does not mention this access change, and it is security-relevant. Docs affected: the assets 404 example, which the failing docs test confirms, and the statements that this endpoint requires a token. Not verified: whether the auth removal was deliberate.",
+  "question": "Was removing authentication from GET /v1/findings/{finding_id} intended? The PR describes only the new 404 messages, yet anonymous and invalid-token callers can now read any finding. If this is not deliberate, it is an access regression, and the updated test_access expectation (200 for anonymous) would hide it.",
+  "findings": [
+    {
+      "claim": "The docs say that only GET /health is public and that every /v1 endpoint, including GET a finding, requires a bearer token and returns 401 without one. After the change, GET /v1/findings/{finding_id} has no authentication dependency, and anonymous or invalid-token callers get 200 or 404.",
+      "locations": [
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "Every endpoint under `/v1` requires a bearer token in the `Authorization` header. `GET /health` does not."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "A request with no token, or with a token the API does not know, gets a 401."
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 50,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 13,
+          "end_line": 13,
+          "quote": "`GET /health` is public and needs no role."
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 44,
+          "end_line": 44,
+          "quote": "Reading findings needs a token."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 77,
+          "end_line": 81,
+          "quote": "    responses=NOT_FOUND,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 51,
+          "end_line": 52,
+          "quote": "-    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 71,
+          "end_line": 71,
+          "quote": "+    (\"GET\",   \"/v1/findings/fnd-001\", None,                   (200,     200,    200,   200,   200)),"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The assets docs example shows that an unknown asset ID returns {\"detail\": \"Asset not found\"}. The API now returns \"No asset with ID ast-999\".",
+      "locations": [
+        {
+          "path": "after/docs/api/assets.md",
+          "start_line": 47,
+          "end_line": 51,
+          "quote": "{\"detail\": \"Asset not found\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 59,
+          "end_line": 59,
+          "quote": "raise HTTPException(status_code=404, detail=f\"No asset with ID {asset_id}\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"detail\\\": \\\"No asset with ID ast-999\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "A 404 from a read now says which ID was not found"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "- `GET /v1/findings/{finding_id}`: `No finding with ID fnd-999` instead of `Finding not found`"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 51,
+      "end_line": 53,
+      "quote": "-    dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 81,
+      "quote": "    responses=NOT_FOUND,"
+    }
+  ],
+  "not_examined": [
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested.",
+    "Only the assets and findings collections were reset and captured. Other state was not observed.",
+    "Requests ran in process through a test client without a server.",
+    "Full comparison.json group details, the before version of the docs, and source files not changed by the diff (such as auth.py) were not provided.",
+    "Changed files outside src/ (openapi.json and tests) were not coverage-measured."
+  ],
+  "undocumented": [
+    "The findings docs do not show the 404 body for GET /v1/findings/{finding_id}, which is now \"No finding with ID <id>\"."
+  ]
+}

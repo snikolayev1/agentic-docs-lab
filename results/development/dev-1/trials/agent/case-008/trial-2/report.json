@@ -1,0 +1,71 @@
+{
+  "classification": "needs_clarification",
+  "summary": "The diff adds more than the PR describes. Besides passing the request into `list_findings`, `GET /v1/findings` now reads an `order` query parameter from the raw request. When it is `order=severity`, the results are sorted by severity, highest first. Because the handler reads the parameter from `request.query_params` and does not declare it, it is missing from the OpenAPI document: the specification comparison found 0 differences. The behavior comparison also found no differences across 2125 requests, because no planned request sent `order`. Coverage shows that the sort line (after/src/skerry/main.py line 77) never ran, and no test uses `order`. So the sorting is known only from reading the source, not from observing it. The PR only says the route \"receives the request object\" and does not mention a new ordering parameter. Whether that parameter was intended is not stated. The parameter table in after/docs/api/findings.md lists only `severity`, `status` and `asset_id`.",
+  "question": "Is the new `order=severity` query parameter on GET /v1/findings meant to be part of the public API? If so, should it be declared, so that it appears in the OpenAPI spec, and documented in the findings parameter table? Or was it added by mistake beyond what the PR describes, which is only passing in the request object?",
+  "findings": [
+    {
+      "claim": "The list-findings parameter table gives `severity`, `status` and `asset_id` as the only query parameters. After the change the endpoint also reads `order`, and `order=severity` sorts the results by severity in descending order. The table does not mention it.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 21,
+          "end_line": 27,
+          "quote": "| `asset_id` | Detected on this asset |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 75,
+          "end_line": 78,
+          "quote": "results = store.list_findings(severity, status, asset_id)"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 76,
+          "end_line": 76,
+          "quote": "if request.query_params.get(\"order\") == \"severity\":"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 77,
+          "end_line": 77,
+          "quote": "results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)"
+        }
+      ],
+      "fix": null,
+      "certainty": "hypothesis",
+      "unverified": "The sorting line (main.py line 77) never ran while the versions were observed, according to coverage.json. No planned request and no test sends `order`, so the actual sorted output was never observed. Whether `order` is meant to be a public, documented parameter cannot be determined from the PR."
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "The findings list route now receives the request object."
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 76,
+      "end_line": 77,
+      "quote": "if request.query_params.get(\"order\") == \"severity\":"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 25,
+      "end_line": 25,
+      "quote": "+        results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)"
+    }
+  ],
+  "not_examined": [
+    "The behavior of `order=severity`: no planned request sent an `order` parameter, and coverage shows that after/src/skerry/main.py line 77 never ran.",
+    "How the sort handles findings of equal severity (whether the original order is kept), and its result combined with the other filters.",
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections.",
+    "Running through a real server rather than the in-process test client."
+  ],
+  "undocumented": [
+    "If `order` is intended, the docs and the OpenAPI spec do not say that GET /v1/findings accepts `order=severity`. They also do not say what it does: sort by severity from critical down to low. Nor do they say how other values of `order` are handled: they are silently ignored."
+  ]
+}

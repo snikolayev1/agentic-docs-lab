@@ -1,0 +1,135 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR describes one change: 404 messages from GET reads now name the ID. The comparison and source confirm it: GET /v1/assets/{asset_id} now returns \"No asset with ID <id>\" and GET /v1/findings/{finding_id} returns \"No finding with ID <id>\". PATCH still returns \"Finding not found\". The change also removed the authentication dependency from GET /v1/findings/{finding_id}. Callers with no token and callers with an invalid token used to get a 401. They now get 200 with the finding, or a 404 that names the ID. The OpenAPI 401 response and security requirement were removed too. The PR does not mention this security-relevant change, and the updated access test only records it. The docs are now wrong in two ways: the asset 404 example has the old message (the docs-examples test fails on it), and the docs say reading a finding needs authentication. I make no fix proposals until a human confirms whether the authentication removal was meant.",
+  "question": "The PR describes only a change to the 404 messages. Was it also meant to remove authentication from GET /v1/findings/{finding_id}? After this change, anyone with no token or an invalid token can read any finding and can check whether a finding ID exists. If this was not intended, the authenticate dependency, the 401 response in the OpenAPI document and the access-test expectation should be restored.",
+  "findings": [
+    {
+      "claim": "The asset 404 example shows the body {\"detail\": \"Asset not found\"}. GET /v1/assets/{asset_id} now returns \"No asset with ID <id>\", so for this example it returns \"No asset with ID ast-999\".",
+      "locations": [
+        {
+          "path": "after/docs/api/assets.md",
+          "start_line": 50,
+          "end_line": 50,
+          "quote": "{\"detail\": \"Asset not found\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 59,
+          "end_line": 59,
+          "quote": "raise HTTPException(status_code=404, detail=f\"No asset with ID {asset_id}\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"detail\\\": \\\"No asset with ID ast-999\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs say reading a single finding requires authentication, and that every /v1 endpoint needs a bearer token. GET /v1/findings/{finding_id} now answers callers with no token or an invalid token: they get 200 with the finding, or a 404, instead of a 401.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "Every endpoint under `/v1` requires a bearer token in the `Authorization` header. `GET /health` does not."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "A request with no token, or with a token the API does not know, gets a 401."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 13,
+          "end_line": 13,
+          "quote": "`GET /health` is public and needs no role."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 77,
+          "end_line": 82,
+          "quote": "    responses=NOT_FOUND,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 51,
+          "end_line": 52,
+          "quote": "-    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 261,
+          "end_line": 266,
+          "quote": "\"identity\": \"anonymous\","
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3153,
+          "end_line": 3153,
+          "quote": "\"id\":\"GET /v1/findings/fnd-001 as anonymous\",\"outcome\":\"response\",\"state_changes\":[],\"status\":200"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "A 404 from a read now says which ID was not found, which helps when a script looks up many IDs."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "`GET /v1/findings/{finding_id}`: `No finding with ID fnd-999` instead of `Finding not found`"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 51,
+      "end_line": 53,
+      "quote": "-    dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 70,
+      "end_line": 71,
+      "quote": "+    (\"GET\",   \"/v1/findings/fnd-001\", None,                   (200,     200,    200,   200,   200)),"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3153,
+      "end_line": 3153,
+      "quote": "\"id\":\"GET /v1/findings/fnd-001 as anonymous\",\"outcome\":\"response\",\"state_changes\":[],\"status\":200"
+    }
+  ],
+  "not_examined": [
+    "Authorization was tested only for the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "Only the assets and findings collections were reset and captured. Other state, caches or files were not observed.",
+    "Requests ran in process through a test client, not through a deployed server.",
+    "Isolation: none.",
+    "Whether removing authentication from GET /v1/findings/{finding_id} was intended cannot be decided from the bundle."
+  ],
+  "undocumented": [
+    "The docs do not show the 404 body for GET /v1/findings/{finding_id}. It is now \"No finding with ID <id>\". The only 404 example in findings.md is for PATCH, which still returns \"Finding not found\" and stays correct."
+  ]
+}

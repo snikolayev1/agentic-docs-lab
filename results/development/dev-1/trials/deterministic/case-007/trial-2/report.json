@@ -1,0 +1,102 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR describes GET /v1/assets/{asset_id}, but not an access change to GET /v1/findings/{finding_id}.",
+  "question": "The PR describes GET /v1/assets/{asset_id}, but not this change to GET /v1/findings/{finding_id}: for SecurityAdmin, 404 both times with a different body (1 request); for SecurityReader, 404 both times with a different body (1 request); for Viewer, 404 both times with a different body (1 request); for anonymous, 401 before and 200 after (20 requests); for anonymous, 401 before and 404 after (1 request); for invalid-token, 401 before and 200 after (20 requests); for invalid-token, 401 before and 404 after (1 request); the OpenAPI document: responses removed (responses/401); the OpenAPI document: security removed (get/security). Is it intended?",
+  "findings": [
+    {
+      "claim": "GET /v1/assets/{asset_id} changed: for SecurityAdmin, 404 both times with a different body (1 request); for SecurityReader, 404 both times with a different body (1 request); for Viewer, 404 both times with a different body (1 request). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/assets.md",
+          "start_line": 22,
+          "end_line": 22,
+          "quote": "`GET /v1/assets/{asset_id}` returns one asset."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 22,
+          "end_line": 22,
+          "quote": "GET /v1/assets/ast-001"
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 42,
+          "end_line": 42,
+          "quote": "GET /v1/assets/ast-001"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 131,
+          "end_line": 131,
+          "quote": "\"status\":404"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 131,
+          "end_line": 131,
+          "quote": "\"status\":404"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "GET /v1/findings/{finding_id} changed: for SecurityAdmin, 404 both times with a different body (1 request); for SecurityReader, 404 both times with a different body (1 request); for Viewer, 404 both times with a different body (1 request); for anonymous, 401 before and 200 after (20 requests); for anonymous, 401 before and 404 after (1 request); for invalid-token, 401 before and 200 after (20 requests); for invalid-token, 401 before and 404 after (1 request); the OpenAPI document: responses removed (responses/401); the OpenAPI document: security removed (get/security). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3153,
+          "end_line": 3153,
+          "quote": "\"status\":200"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 3153,
+          "end_line": 3153,
+          "quote": "\"status\":401"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "- `GET /v1/assets/{asset_id}`: `No asset with ID ast-999` instead of `Asset not found`"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3153,
+      "end_line": 3153,
+      "quote": "\"status\":200"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the requests in the plan, sent as the configured identities, in planned order. The other two orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server, so no server URL was used. A change to servers can only appear in the specification comparison.",
+    "State was reset and captured only in the collections listed under behavior.tested.state_scope.",
+    "Differences are found and grouped, not interpreted. Whether a difference is intended, a regression or documented is not judged here.",
+    "The PR description, the diff, the source code, the tests and the documentation were not read.",
+    "Each group shows its first three requests as examples. Every request in a group is listed with its line in each run file.",
+    "This report was written by fixed rules, with no model. They match text: they do not judge what the PR, the docs or the observations mean.",
+    "The rules read pr.md, comparison.json, coverage.json and after/docs, and quote the observation lines comparison.json points to. They do not read the source, the tests, test-results.json or before/.",
+    "A change counts as described only when the PR names its endpoint: by path when the PR names any path, otherwise by its resource word. For an access change the PR must also name a role. A sentence that limits its own scope, such as one saying another resource is unchanged, is not understood.",
+    "Docs lines are found by path and by section heading. A table or sentence that describes an operation in other words is not found."
+  ],
+  "undocumented": []
+}

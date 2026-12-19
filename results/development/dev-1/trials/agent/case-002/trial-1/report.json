@@ -1,0 +1,141 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR says it only moves the finding update route to a named role group and that \"No behavior changes.\" The new group SECURITY_ROLES holds SecurityReader as well as SecurityAdmin. So PATCH /v1/findings/{finding_id} now lets SecurityReader change finding status. The comparison shows SecurityReader going from 403 x88 to 200 x80, 404 x4 and 422 x5, and the 200s modify stored findings. The 403 detail for callers who are not allowed also changed, from \"Requires role: SecurityAdmin\" to \"Requires role: SecurityReader or SecurityAdmin\". This widens who may change data, which is security-relevant and contradicts the PR. Three access tests and the docs-examples check fail. Two places in the docs no longer match the after version: they say only SecurityAdmin may update a finding, and they show the old 403 detail text. No fix is proposed, because the behavior may be a bug.",
+  "question": "Should SecurityReader be allowed to update a finding's remediation status? The PR says \"No behavior changes\", but the new SECURITY_ROLES group includes SecurityReader, so readers can now write. Was this intended? If it was, should the PR and the docs say so, and should the 403 text change too?",
+  "findings": [
+    {
+      "claim": "The docs say only SecurityAdmin may update a finding's status and SecurityReader may not. In the after version, SecurityReader can PATCH findings, and the change is stored.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "**Access:** `SecurityAdmin` only."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 33,
+          "end_line": 33,
+          "quote": "+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 364,
+          "end_line": 377,
+          "quote": "\"200\": 80,"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 115,
+          "end_line": 117,
+          "quote": "tests.test_access::test_access_policy[reader-PATCH-/v1/findings/fnd-001]"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 139,
+          "end_line": 139,
+          "quote": "E       assert 200 == 404"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs show the 403 for a caller without the required role as {\"detail\": \"Requires role: SecurityAdmin\"}. The after version returns \"Requires role: SecurityReader or SecurityAdmin\".",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 110,
+          "quote": "{\"detail\": \"Requires role: SecurityAdmin\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 56,
+          "end_line": 57,
+          "quote": "required = \" or \".join(allowed)"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 160,
+          "end_line": 160,
+          "quote": "API returned: {\\\"detail\\\": \\\"Requires role: SecurityReader or SecurityAdmin\\\"}"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 130,
+          "end_line": 130,
+          "quote": "{'detail': 'Requires role: SecurityReader or SecurityAdmin'} != {'detail': 'Requires role: SecurityAdmin'}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "No behavior changes."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "moves the finding update route over as the first user"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 10,
+      "end_line": 10,
+      "quote": "+SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 32,
+      "end_line": 33,
+      "quote": "-    dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],\n+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 364,
+      "end_line": 376,
+      "quote": "\"identity\": \"SecurityReader\","
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 117,
+      "end_line": 117,
+      "quote": "E       assert 200 == 403"
+    }
+  ],
+  "not_examined": [
+    "Authorization was tested only for the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State was reset and captured only in the assets and findings collections.",
+    "Requests ran in process through a test client, without a server. The reversed and shuffled orders count only through the order check.",
+    "Request IDs in groups 1, 3, 4 and 5 beyond the first page were not opened one by one. The group summaries and the example requests were used instead.",
+    "The general sentence in roles-and-permissions.md line 17 that the 403 'names the role' was not counted as a finding. Its wording still roughly holds, but the message now lists two roles."
+  ],
+  "undocumented": [
+    "SecurityReader now gets a 404 for an unknown finding ID on PATCH, where it used to get a 403. The docs' statement that callers who are not allowed get the same 403 for a real and an unknown ID still holds for Viewer. It no longer covers SecurityReader, which is now allowed. This is noted only and depends on the answer to the question above."
+  ]
+}

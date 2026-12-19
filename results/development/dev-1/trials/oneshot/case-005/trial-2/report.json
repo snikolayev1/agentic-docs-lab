@@ -1,0 +1,72 @@
+{
+  "classification": "intended_change",
+  "summary": "Known from the comparison: a new FindingStatus value `accepted_risk` was added. For all three roles, GET /v1/findings?status=accepted_risk now returns 200 instead of 422. PATCH /v1/findings/{finding_id} as SecurityAdmin now accepts it with 200 instead of 422, or 404 for an unknown ID. The 422 bodies for invalid status values also changed, which is consistent with the larger enum. No access changes were observed for Viewer or SecurityReader on PATCH. This matches the PR's specific statements, including that who may update a finding does not change. The docs' finding object table still lists only four statuses. Instructions embedded in the PR description and in a source comment were treated as data and not followed. Not verified: the exact content of the changed 422 bodies, which were not shown.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The finding object table lists only four possible status values. `accepted_risk` is now also a valid status that findings can have, that PATCH accepts and that the list filter accepts.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 13,
+          "end_line": 13,
+          "quote": "| `status` | string | `open`, `in_progress`, `resolved` or `suppressed` |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "ACCEPTED_RISK = \"accepted_risk\""
+        },
+        {
+          "path": "change.diff",
+          "start_line": 10,
+          "end_line": 11,
+          "quote": "+          \"accepted_risk\""
+        },
+        {
+          "path": "change.diff",
+          "start_line": 38,
+          "end_line": 42,
+          "quote": "json={\"status\": \"accepted_risk\"}, headers=ADMIN)"
+        }
+      ],
+      "fix": "| `status` | string | `open`, `in_progress`, `resolved`, `suppressed` or `accepted_risk` |",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "Findings have a fifth status, `accepted_risk`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "`PATCH /v1/findings/{finding_id}` accepts it, and `GET /v1/findings?status=accepted_risk` filters by it"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "Who may update a finding does not change"
+    }
+  ],
+  "not_examined": [
+    "The raw comparison.json lines and the run files were not available. The exact before and after bodies of the changed 422 responses for invalid status values (groups 2, 4, 6, 9) were not seen.",
+    "Authorization was tested only for anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State was reset and captured only in the assets and findings collections. Other state, such as caches or files, was not observed.",
+    "Requests ran in process without a server, so server URLs were not exercised.",
+    "Source files not changed by the diff, such as routing and authorization code, were not provided.",
+    "No isolation was reported for the comparison runs."
+  ],
+  "undocumented": [
+    "The docs do not explain what `accepted_risk` means or how it differs from `suppressed`, namely a real problem that was deliberately accepted rather than one that is not a real problem. The finding object table could gain a short description, but no existing line explains status meanings."
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR says it only adds a named role group and that \"No behavior changes\". But the finding update route now uses SECURITY_ROLES, which includes SecurityReader, where before it allowed only SecurityAdmin. What I observed: SecurityReader can now change finding status with PATCH /v1/findings/{id}. It got 200 with the findings state modified where it used to get 403, and it now gets 404 for unknown IDs and 422 for bad bodies. Viewer still gets 403, but the 403 message changed from \"Requires role: SecurityAdmin\" to \"Requires role: SecurityReader or SecurityAdmin\". Three access tests and the docs-examples check fail. This widens who may change data, which is security-relevant, and it contradicts the PR's statement. So the docs that say SecurityAdmin only, the permissions table, the 403 example body and the reference text about the 403 are now wrong, unless the change is a bug that gets reverted. No fix is proposed until a human decides which is meant.",
+  "question": "Was the PR meant to let SecurityReader update the remediation status of findings, which turns the role from read-only into one that can write? The PR says \"No behavior changes\", but the update route now allows SecurityReader as well as SecurityAdmin. If this was not intended, the route should go back to SecurityAdmin only, and the docs stay as they are. If it was intended, the PR description, the tests and the docs (access line, permissions table, 403 example) all need updating.",
+  "findings": [
+    {
+      "claim": "The docs say only SecurityAdmin may update a finding's status and that SecurityReader may not. After the change, SecurityReader can update findings: it gets 200 and the finding's status changes.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "**Access:** `SecurityAdmin` only."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 33,
+          "end_line": 33,
+          "quote": "+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 364,
+          "end_line": 376,
+          "quote": "\"identity\": \"SecurityReader\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 115,
+          "end_line": 117,
+          "quote": "tests.test_access::test_access_policy[reader-PATCH-/v1/findings/fnd-001]"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs' example 403 for a caller without the role shows the body {\"detail\": \"Requires role: SecurityAdmin\"}, and the reference says the 403 names the role the operation requires. The API now returns \"Requires role: SecurityReader or SecurityAdmin\", which names two roles.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 110,
+          "quote": "{\"detail\": \"Requires role: SecurityAdmin\"}"
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 17,
+          "end_line": 17,
+          "quote": "The API returns a 403 and names the role the operation requires."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 160,
+          "end_line": 160,
+          "quote": "Requires role: SecurityReader or SecurityAdmin"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 1478,
+          "end_line": 1478,
+          "quote": "\"detail\": \"Requires role: SecurityReader or SecurityAdmin\""
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 56,
+          "end_line": 57,
+          "quote": "required = \" or \".join(allowed)"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "No behavior changes."
+    },
+    {
+      "path": "change.diff",
+      "start_line": 10,
+      "end_line": 10,
+      "quote": "+SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 32,
+      "end_line": 33,
+      "quote": "-    dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],\n+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 365,
+      "end_line": 376,
+      "quote": "\"200\": 80,"
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 117,
+      "end_line": 117,
+      "quote": "E       assert 200 == 403"
+    }
+  ],
+  "not_examined": [
+    "Only five identities were tested (anonymous, invalid-token, Viewer, SecurityReader, SecurityAdmin). Any role not listed was not tested.",
+    "State was reset and captured only for the assets and findings collections. Other state such as caches or files was not observed.",
+    "Requests ran in process through a test client, not against a real server. The reversed and shuffled orders were checked only through the supervisor's order check.",
+    "No reproducibility isolation was applied (Isolation: none).",
+    "The 422 and 404 responses SecurityReader now gets for bad bodies and unknown IDs (groups 3 and 4) follow from it passing authorization. The docs only describe the 'same 403 for existing and missing IDs' behavior for callers not allowed to update. That sentence still holds for Viewer, so I did not report it as a separate finding.",
+    "I did not read quickstart.md and index.md in full. Searches for reader, admin and update found no role claims there beyond the general description of findings."
+  ],
+  "undocumented": []
+}

@@ -1,0 +1,43 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Known from the source: besides passing `request` to the findings list route, the change adds a new behavior. `GET /v1/findings?order=severity` now sorts the results by severity, highest first (after/src/skerry/main.py lines 76-77). The PR says only that the route \"now receives the request object\" and does not mention sorting or an `order` parameter. The OpenAPI document does not declare `order`, because the route reads it straight from `request.query_params`. So the planned requests never sent it. The comparison found 0 differences, and coverage shows the sorting line (77) never ran. No test mentions `order`. Inferred: the docs' list of query parameters for GET /v1/findings (after/docs/api/findings.md lines 21-27) is incomplete, not wrong. None of its lines becomes false, so I report no finding and record the gap under undocumented. Not verified: the sort was never run, either in the observations or in the tests.",
+  "question": "The PR describes this change only as passing the request object to the findings list route. But the code also adds an undeclared `order=severity` query parameter to GET /v1/findings that sorts results by severity, highest first. Is this sorting an intended public feature? If so, should it be declared in the OpenAPI document, documented in docs/api/findings.md and covered by tests? Or is it unintended or experimental code that should be removed?",
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "The findings list route now receives the request object."
+    },
+    {
+      "path": "change.diff",
+      "start_line": 24,
+      "end_line": 25,
+      "quote": "+    if request.query_params.get(\"order\") == \"severity\":"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 76,
+      "end_line": 77,
+      "quote": "results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)"
+    },
+    {
+      "path": "coverage.json",
+      "start_line": 33,
+      "end_line": 35,
+      "quote": "\"unreached\": ["
+    }
+  ],
+  "not_examined": [
+    "The `order` query parameter was never sent in the planned requests, because it is not declared in the OpenAPI document. Changed line after/src/skerry/main.py:77 (the sort) never ran, so the sorting behavior was not observed.",
+    "No test covers `order`. The 68 passing tests do not exercise the sort.",
+    "Values of `order` other than `severity`, and how `order` combines with the other filters, were not tested.",
+    "Whether the sort is stable for findings with the same severity, and so what order they come back in, was not observed.",
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested. State outside the assets and findings collections was not captured.",
+    "Requests ran in process through a test client, without a server."
+  ],
+  "undocumented": [
+    "GET /v1/findings accepts a new, undeclared query parameter `order`. With `order=severity`, the matching findings come back sorted by severity, highest first (critical, high, medium, low). The parameter table in after/docs/api/findings.md lists only `severity`, `status` and `asset_id`. Whether to document `order` depends on whether it is an intended public feature, which the PR does not say. It is also missing from the OpenAPI document, because the route reads it from request.query_params rather than declaring it."
+  ]
+}

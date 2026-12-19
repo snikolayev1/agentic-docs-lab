@@ -1,0 +1,134 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: after the change, a Viewer token gets 403 from GET /v1/findings and GET /v1/findings/{finding_id}. Before, it got 200, or 404/422 for bad input. SecurityReader and SecurityAdmin are not reported as differing, and asset access did not change. The pull request states this restriction specifically. Three places in the docs are now wrong: the 'any authenticated caller' access lines in findings.md, the Viewer column of the permissions table, and the quickstart example that reads findings with the Viewer token. The docs-examples test fails on that quickstart example. The 403 detail text is taken from the failing test output; the docs do not mention it.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The findings reference says any authenticated caller may list and read findings; now only SecurityReader and SecurityAdmin may.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 19,
+          "end_line": 19,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 75,
+          "end_line": 76,
+          "quote": "(401,     401,    403,   200,   200)),"
+        }
+      ],
+      "fix": "**Access:** `SecurityReader` or `SecurityAdmin`. A `Viewer` gets a 403. See [Roles and permissions](../reference/roles-and-permissions.md#permissions-by-role).",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The permissions table says Viewer may list and read findings; Viewer now gets 403.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 10,
+          "end_line": 10,
+          "quote": "| List and read findings | Yes | Yes | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 75,
+          "end_line": 76,
+          "quote": "(401,     401,    403,   200,   200)),"
+        }
+      ],
+      "fix": "| List and read findings | No | Yes | Yes |",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart lists findings with the Viewer token and shows a 200 response; the API now returns 403 for this request.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 44,
+          "end_line": 48,
+          "quote": "Use the Viewer token, the least privileged of the three [built-in tokens](authentication.md#tokens)."
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "status: docs say 200, API returned 403"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        }
+      ],
+      "fix": "Line 44: \"Reading findings needs a token with the SecurityReader or SecurityAdmin role. Use the SecurityReader token, the least privileged token that can read findings (see [built-in tokens](authentication.md#tokens)).\" Line 48: \"Authorization: Bearer lab-reader-token\". Line 75: curl.exe -H \"Authorization: Bearer lab-reader-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\"",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "`GET /v1/findings` and `GET /v1/findings/{finding_id}` now require `SecurityReader` or `SecurityAdmin`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Access to assets does not change"
+    }
+  ],
+  "not_examined": [
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested; other roles were not.",
+    "Only the assets and findings state collections were reset and captured.",
+    "Requests ran in process through a test client, not against a running server.",
+    "The source of skerry/auth.py (require_roles) and the full comparison.json and test-results.json were not provided. The 403 detail text comes only from the failing test message.",
+    "The OpenAPI document itself was seen only through the diff and the specification comparison."
+  ],
+  "undocumented": [
+    "The findings reference has no example of the 403 a Viewer now gets when listing or reading findings. Per the test output, its body is {\"detail\": \"Requires role: SecurityReader or SecurityAdmin\"}.",
+    "For a Viewer, the role is checked before validation and before lookup on the findings read endpoints. An invalid filter returns 403, not 422, and an unknown ID returns 403, not 404. roles-and-permissions.md line 17 describes this only for updates."
+  ]
+}

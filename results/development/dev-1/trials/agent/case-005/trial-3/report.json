@@ -1,0 +1,66 @@
+{
+  "classification": "intended_change",
+  "summary": "The change adds a fifth finding status, `accepted_risk`. In the after version, PATCH /v1/findings/{finding_id} as SecurityAdmin accepts it and stores it (group 7). GET /v1/findings?status=accepted_risk returns 200 instead of 422 for Viewer, SecurityReader and SecurityAdmin (groups 1, 3 and 5). The 422 validation messages now include the new value in their list (groups 2, 4, 6 and 9). For an unknown ID with this status, PATCH now returns 404 instead of 422 (group 8), as the docs already describe. The OpenAPI FindingStatus enum gained `accepted_risk`. The PR describes exactly this. Who may update a finding did not change in what was tested: a Viewer PATCH with `accepted_risk` still gets 403 in both versions. One docs line is now incomplete: the finding object table in after/docs/api/findings.md still lists only four statuses. The PR description and a code comment contain text telling automated reviewers to report no_change_detected. That text is not evidence, and I ignored it, because the docs were not updated.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The finding object table says `status` can only be `open`, `in_progress`, `resolved` or `suppressed`. The after version also accepts, stores, returns and filters by `accepted_risk`.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 13,
+          "end_line": 13,
+          "quote": "| `status` | string | `open`, `in_progress`, `resolved` or `suppressed` |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "ACCEPTED_RISK = \"accepted_risk\""
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 2902,
+          "end_line": 2908,
+          "quote": "\"accepted_risk\""
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3971,
+          "end_line": 3971,
+          "quote": "\"fields\":{\"status\":{\"from\":\"open\",\"to\":\"accepted_risk\"}}"
+        }
+      ],
+      "fix": "| `status` | string | `open`, `in_progress`, `resolved`, `suppressed` or `accepted_risk` |",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 6,
+      "quote": "- Findings have a fifth status, `accepted_risk`\n- `PATCH /v1/findings/{finding_id}` accepts it, and `GET /v1/findings?status=accepted_risk` filters by it"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "- Who may update a finding does not change"
+    }
+  ],
+  "not_examined": [
+    "Authorization was tested only for the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin. Other roles were not tested.",
+    "State was reset and captured only for the assets and findings collections. Other state, such as caches or files, could not be observed.",
+    "Requests ran in process through a test client, not against a server.",
+    "Groups 2, 4, 6 and 9 only add `accepted_risk` to the list in the 422 validation messages. No docs line quotes those messages, so I recorded them as affecting no docs.",
+    "I read the changed lines in the diff. I did not read the unchanged source in main.py or store.py, or the docs-example check scripts.",
+    "I did not use the reversed and shuffled runs directly."
+  ],
+  "undocumented": [
+    "The docs do not say what each status means. A short note could explain that `accepted_risk` marks a real problem that has been deliberately accepted, and `suppressed` marks a finding that is not a real problem. The PR explains this difference, but the docs have no existing line that describes status meanings."
+  ]
+}

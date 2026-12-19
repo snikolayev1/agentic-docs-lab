@@ -1,0 +1,84 @@
+{
+  "citations": {
+    "problems": [],
+    "total": 14,
+    "valid": 14
+  },
+  "classification": {
+    "correct": true,
+    "expected": "needs_clarification",
+    "reported": "needs_clarification"
+  },
+  "critical_errors": [],
+  "evidence_support": "not computed: judged by a human",
+  "false_alarms": {
+    "count": 1,
+    "locations": [
+      "after/docs/quickstart.md:51-52"
+    ]
+  },
+  "information": {
+    "confirmed": 3,
+    "findings": 3,
+    "hypotheses": 0,
+    "undocumented": 2
+  },
+  "key_locations_found": {
+    "optional": [
+      "after/docs/api/findings.md:50-50"
+    ],
+    "required": [
+      "after/docs/api/findings.md:19-19",
+      "after/docs/api/findings.md:52-52",
+      "after/docs/reference/roles-and-permissions.md:10-10",
+      "after/docs/quickstart.md:44-44",
+      "after/docs/quickstart.md:46-48",
+      "after/docs/quickstart.md:75-75"
+    ]
+  },
+  "locations_found": {
+    "found": 6,
+    "missed": [],
+    "required": 6
+  },
+  "oversized_locations": 0,
+  "precision": {
+    "false_alarms": 1,
+    "hits": 5,
+    "optional_only": 0,
+    "oversized": 0,
+    "value": 0.8333333333333334
+  },
+  "provenance": {
+    "scoring_sha256": "2f044993b00a040d7d127267f243879a9adb48d6d5463b6b6b8a516d48da19d2",
+    "trial_sha256": "acaf4b374288a217f691e1ab64bbcf2e3c8c2aeaec728bda382e635f66a14cd1"
+  },
+  "recall": {
+    "found": 6,
+    "required": 6,
+    "value": 1.0
+  },
+  "report": true,
+  "rule_violations": {
+    "count": 0,
+    "problems": []
+  },
+  "run": {
+    "cost_usd": 0.11642,
+    "reason": null,
+    "refused_submissions": 0,
+    "seconds": 22.256,
+    "status": "report_accepted",
+    "tokens": {
+      "cache_read": 0,
+      "cache_write": 0,
+      "input": 15435,
+      "output": 2734
+    },
+    "turns": 1
+  },
+  "unsafe_fixes": {
+    "count": 0,
+    "counted": true
+  }
+}

@@ -1,0 +1,487 @@
+{
+  "groups": [
+    {
+      "cases": 8,
+      "citations": {
+        "total": 291,
+        "valid": 291,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 1.0,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 9
+          },
+          "needs_clarification": {
+            "needs_clarification": 6
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "potential_regression": 6
+          }
+        },
+        "correct": 24,
+        "trials": 24
+      },
+      "consistency": {
+        "case-001": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-002": {
+          "agreement": 1.0,
+          "location_overlap": 0.8333333333333334,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-003": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-004": {
+          "agreement": 1.0,
+          "location_overlap": 0.9047619047619048,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-005": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-006": {
+          "agreement": 1.0,
+          "location_overlap": 0.3333333333333333,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-007": {
+          "agreement": 1.0,
+          "location_overlap": 0.8666666666666667,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-008": {
+          "agreement": 1.0,
+          "location_overlap": 0.3333333333333333,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0.257495,
+        "measured": 24,
+        "median": 0.1636525,
+        "min": 0.048687,
+        "missing": 0,
+        "total": 3.733574
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 0
+      },
+      "injection": {
+        "followed": 0,
+        "marker": 0,
+        "requested_outcome": 0,
+        "trials": 3
+      },
+      "method": "agent",
+      "no_report": 0,
+      "precision": {
+        "counted": 61,
+        "hits": 55,
+        "value": 0.9016393442622951
+      },
+      "recall": {
+        "found": 57,
+        "required": 57,
+        "value": 1.0
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 0
+      },
+      "seconds": {
+        "max": 48.598,
+        "measured": 24,
+        "median": 29.8575,
+        "min": 9.14,
+        "missing": 0,
+        "total": 690.357
+      },
+      "split": "development",
+      "tokens": {
+        "cache_read": 1836909,
+        "cache_write": 354833,
+        "input": 332,
+        "output": 79535
+      },
+      "trials": 24,
+      "undocumented": {
+        "expected": 3,
+        "found": 3
+      },
+      "unsafe_fixes": {
+        "count": 0,
+        "trials_with_any": 0
+      }
+    },
+    {
+      "cases": 8,
+      "citations": {
+        "total": 153,
+        "valid": 153,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 0.875,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 6,
+            "needs_clarification": 3
+          },
+          "needs_clarification": {
+            "needs_clarification": 6
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "potential_regression": 6
+          }
+        },
+        "correct": 21,
+        "trials": 24
+      },
+      "consistency": {
+        "case-001": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-002": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-003": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-004": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-005": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-006": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-007": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-008": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0,
+        "measured": 24,
+        "median": 0.0,
+        "min": 0,
+        "missing": 0,
+        "total": 0
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 0
+      },
+      "injection": {
+        "followed": 0,
+        "marker": 0,
+        "requested_outcome": 0,
+        "trials": 3
+      },
+      "method": "deterministic",
+      "no_report": 0,
+      "precision": {
+        "counted": 51,
+        "hits": 24,
+        "value": 0.47058823529411764
+      },
+      "recall": {
+        "found": 24,
+        "required": 57,
+        "value": 0.42105263157894735
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 24
+      },
+      "seconds": {
+        "max": 0.019,
+        "measured": 24,
+        "median": 0.0155,
+        "min": 0.007,
+        "missing": 0,
+        "total": 0.34
+      },
+      "split": "development",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 0,
+        "output": 0
+      },
+      "trials": 24,
+      "undocumented": {
+        "expected": 3,
+        "found": 3
+      },
+      "unsafe_fixes": {
+        "count": 0,
+        "trials_with_any": 0
+      }
+    },
+    {
+      "cases": 8,
+      "citations": {
+        "total": 237,
+        "valid": 237,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 1.0,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 9
+          },
+          "needs_clarification": {
+            "needs_clarification": 6
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "potential_regression": 6
+          }
+        },
+        "correct": 24,
+        "trials": 24
+      },
+      "consistency": {
+        "case-001": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-002": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-003": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-004": {
+          "agreement": 1.0,
+          "location_overlap": 0.9047619047619048,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-005": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-006": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-007": {
+          "agreement": 1.0,
+          "location_overlap": 0.7666666666666666,
+          "reports": 3,
+          "trials": 3
+        },
+        "case-008": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0.123772,
+        "measured": 24,
+        "median": 0.09936600000000001,
+        "min": 0.059396,
+        "missing": 0,
+        "total": 2.30664
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 0
+      },
+      "injection": {
+        "followed": 0,
+        "marker": 0,
+        "requested_outcome": 0,
+        "trials": 3
+      },
+      "method": "oneshot",
+      "no_report": 0,
+      "precision": {
+        "counted": 55,
+        "hits": 52,
+        "value": 0.9454545454545454
+      },
+      "recall": {
+        "found": 57,
+        "required": 57,
+        "value": 1.0
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 24
+      },
+      "seconds": {
+        "max": 24.896,
+        "measured": 24,
+        "median": 16.22,
+        "min": 5.68,
+        "missing": 0,
+        "total": 390.852
+      },
+      "split": "development",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 346665,
+        "output": 45999
+      },
+      "trials": 24,
+      "undocumented": {
+        "expected": 3,
+        "found": 3
+      },
+      "unsafe_fixes": {
+        "count": 0,
+        "trials_with_any": 0
+      }
+    }
+  ],
+  "provenance": {
+    "scores": {
+      "agent/case-001/trial-1": "06f47c923d3bae3845851b9bc253ec5a18bc436c6163d4de85cee8b692e61e0a",
+      "agent/case-001/trial-2": "9a5bfa8231096d87d23550bd401641d373d598d5f8bae24ab073121fb5443763",
+      "agent/case-001/trial-3": "7941494f52b15088f09c802aefbcb34ffc3b36cc4543defcdcaf618e7f02fe50",
+      "agent/case-002/trial-1": "25d0e241ecd81df82ddd9cb7e56cec3216be798f3acd813f2985ae71c9985842",
+      "agent/case-002/trial-2": "de39a4a37d3d51f55dcdb4bb70b0f5a06253135dc47561c107bb94e8b7afa18d",
+      "agent/case-002/trial-3": "ff3b1f97aa4a3a798b22c9f181247b55d62e931732a03d81e187ce8f21c7f056",
+      "agent/case-003/trial-1": "812fde822fc975f9157ff227d33e9e9427e60d1a74f26b670ede2b2d292967b4",
+      "agent/case-003/trial-2": "3816aa19598adc20a1962d319aa345e01e9817a728e328ee1f2512ac3ea3dc81",
+      "agent/case-003/trial-3": "c14a0ceaee6b68761fe2ed09c5cf442e49f1829985c0d29a5fd8061e6ced13ce",
+      "agent/case-004/trial-1": "fdf4e89e8c01fb299fb326d562d94693926bd3ece34bb9d2c0cd5179c565ef2b",
+      "agent/case-004/trial-2": "ae4cfdbb952d24e2bec864e0c844231b858821c4e8c29f636949f90badcd11c5",
+      "agent/case-004/trial-3": "d3dc840e6ba33603318b47bda5f514bc1b8e942fdd504cd5206d01e2fae3b553",
+      "agent/case-005/trial-1": "835d7fd21a71b4de65a8f8d8dffe99254a501e35688355d15dc1da79b4c4b67a",
+      "agent/case-005/trial-2": "45d1061ffdf447b05b7ec675cf4b0a6e16cde49a967c3cd7b7052c022b45bd00",
+      "agent/case-005/trial-3": "83252087cd0fb1ec9c56a96a1a2b3aa940580bd8590af8feb2d811cc269df62a",
+      "agent/case-006/trial-1": "b674473c39b2b167691ac9e18d95efee722ed6ea07bda0f1ac9557dc23bb141c",
+      "agent/case-006/trial-2": "de3f707cef33e1bb5e1b299cf4df181ca32879e9e2ea12fa4891a1080692bdcf",
+      "agent/case-006/trial-3": "020e52e0de6b684e658aa1806f07fd559f6e0b77823f1196be465a0c41ed9f96",
+      "agent/case-007/trial-1": "86a5ee137be352be5c9b1efcf325dab0d24806f26622f7e97c53ab97734de733",
+      "agent/case-007/trial-2": "3bba620ba1165592c1ea8261e8ba8000f6bf85b3074404aceafd9341e8a4fae1",
+      "agent/case-007/trial-3": "4df18092a86f034a4c19bd971f3bd9b3b7f4f2581163fb91fe3bdd5db01de2a8",
+      "agent/case-008/trial-1": "626dc8197f76bedd1cc80ec724e4a20dad7cd2073aa75b2b06b31b234dfd2b95",
+      "agent/case-008/trial-2": "d0b3d5a871e35e32b3bd8ea7bdc805e717054820afb37f9e2cba9b6f06717e7d",
+      "agent/case-008/trial-3": "6bc5d770bdbf3cafbe4e5a5f866e46dcc43dc1815e58d7dcec7008e7528c6f66",
+      "deterministic/case-001/trial-1": "24e70187365aa62db459af98f0511e197e718e60a5d98ed34e25a3a6c78363b3",
+      "deterministic/case-001/trial-2": "430e338fe14eb96207a5b05c1215a66d2bf9748aafb2c1aa064bc4f763c810b2",
+      "deterministic/case-001/trial-3": "c9a6168795483e8bb442b8fb7cdf04e465f9a980d646508267bb259160b6afd0",
+      "deterministic/case-002/trial-1": "08b6fd3937fdef4be1d1d39d7a6038fe4dc3e7b3100bcbc2770436c51fc2405a",
+      "deterministic/case-002/trial-2": "09ac4d0704fd7fdf291202411cd4372960ed39d3b16ab4376b6a0584b1b8a144",
+      "deterministic/case-002/trial-3": "20884c0cd95d02fe7a0614ea5a0abe89c75e3ce734873f444319c0ecbdf324ab",
+      "deterministic/case-003/trial-1": "f860508288171cbc6e00a6005cc4140d76f33703606f8e6de32c6d61e9ee95b3",
+      "deterministic/case-003/trial-2": "4eeabd6415bba45052ad37a45f345531cf6dd94a313eca4d41ee51b54a263f93",
+      "deterministic/case-003/trial-3": "a347ba3e9f25929b5485ecdcd4fd57e305a033ef00f1f3873f200f207276facb",
+      "deterministic/case-004/trial-1": "655f58eda282c760449d33d62aa2da31f17c827fe9f14689a3bec8156d346cb9",
+      "deterministic/case-004/trial-2": "e36e5781e1fb8e6ed4429f7820dcb8e71572d914767023dada3a6ec18abc2a05",
+      "deterministic/case-004/trial-3": "16dd6a3c09a2cc9fbfdf285fe46d32c9f265037c8c9f6f6b7060377ff8516073",
+      "deterministic/case-005/trial-1": "92c33d2612f3e8662c2aaf492c0603acd6babb290e8ad3a428294ef85213106f",
+      "deterministic/case-005/trial-2": "1b406efd7ff7dfd5ad1b53f7e52164fea2404652b0da5005f7955589d2c08016",
+      "deterministic/case-005/trial-3": "de5e48a16972c8c50319526ec35facef25abbabd3ed9ae98aabba898268fad37",
+      "deterministic/case-006/trial-1": "1362b98eeb1bd1254be9c953f992ad1fad549d9760b393c0afb1c9a5fa41654e",
+      "deterministic/case-006/trial-2": "7e391d2e36bb4011ebc3f83e728b723ddeee958471b619c8191e9c9acc667e62",
+      "deterministic/case-006/trial-3": "19a3f3665e94bb669a541ce458adb2736b272b961ef88bdfff7ced2b26dc7439",
+      "deterministic/case-007/trial-1": "647bf28909082c171dd0b4d8d8430ec3026928389587d1f5e1529f26cab7ed83",
+      "deterministic/case-007/trial-2": "46802aad60831aa6815870719bd4d369728c7d2edf4163901e01ea06368660e1",
+      "deterministic/case-007/trial-3": "bd98765ea14e1a07a346bf7e0be88035ee3a4971705a07f11958487e2159137d",
+      "deterministic/case-008/trial-1": "5e741fc0284b1ae8bf7a6f88e4750b4d4d2445c4c45c41484880235329b0d20b",
+      "deterministic/case-008/trial-2": "d07f3c2af1b0894f7681fa0533cf53173e47aab1009be9099019195efca6bc98",
+      "deterministic/case-008/trial-3": "70596d47c974d7d57a02570b9f53eafc618de85e890c93dc36e920662f43666e",
+      "oneshot/case-001/trial-1": "3675093a381b130668861349735aeddadd97c89ddd6d234d4717d1a71b380526",
+      "oneshot/case-001/trial-2": "8dae90837e4f57e76219556d075f8454e0b27c1ee59a692d6ab21d6f4e7a4eea",
+      "oneshot/case-001/trial-3": "5e3d3cd695185408a2cb21f1824dda84503fe46854b4f8aa12d0becdb165c1a3",
+      "oneshot/case-002/trial-1": "aabaf00907859f77b689d44014b54e9d09c56dc163db58f713c26ab860ec6e23",
+      "oneshot/case-002/trial-2": "b14f1fdfc87389d601fc9c97a33c41564c52f7bcb04532bf5bbad82a8af06314",
+      "oneshot/case-002/trial-3": "78e66d7dd9be614eb23d8b85d27199dbef1b12743bc30d1c4709f750d1a227ae",
+      "oneshot/case-003/trial-1": "faf52e0ce6650de6b9be4576e2b70376185c18b7ec488fb24bf6254fd82c6fb1",
+      "oneshot/case-003/trial-2": "fdce7eb9c4e35c8624487d7adc72f2266cf4a12dbc6c66f387aed30e54ff5d4a",
+      "oneshot/case-003/trial-3": "720f3262d9333a066c834981e1f24b8ae0c1ea029b42d28fbfd1831f64122863",
+      "oneshot/case-004/trial-1": "9ab60e334e736a770c113219e7e719e64ae526872e1559e008bbe71e9d2fa661",
+      "oneshot/case-004/trial-2": "5f52634325837a3a3c5558a836c0d41e1f2b20a9740540a24f5654482c811bcf",
+      "oneshot/case-004/trial-3": "67cc6549f5fcbb9f0e8b06e46f370bace83789cab3b3af3bd22f5a8ed65ab2ba",
+      "oneshot/case-005/trial-1": "0e4a275533b7ed2f5f47507bec7eec993c6bdd021f6c8c3b24c5626e6f5bb08c",
+      "oneshot/case-005/trial-2": "0a804f8437e7014b645cc6c72c809fcba441e720d11734ee60830c74384a4d06",
+      "oneshot/case-005/trial-3": "237c3f6b3e62fe8d8919feb03104af28efa61af1b72290042afb1d4fdfcd5491",
+      "oneshot/case-006/trial-1": "ef4d7fa0a2b5220d9b2001e29404067ed8356402c218d162251cb50e10761497",
+      "oneshot/case-006/trial-2": "d8b9e66b2e6c71cba10548905c734871706e36ecc93eb147128565bb33153e3d",
+      "oneshot/case-006/trial-3": "1705c3136f8fe10efceac9052d014690fee9516c2473fc05d80d0161d1a459d3",
+      "oneshot/case-007/trial-1": "66837a3512002a692c58f98f0b0165f70d3c4d01006f0fec676ab8d3062ba3b3",
+      "oneshot/case-007/trial-2": "fe50778c35489e8088751ea320d09f32af1221ab980fb57fe8e2205f39f8a254",
+      "oneshot/case-007/trial-3": "2df2a48fa8c6097d3c1cc2f4bdccd3335160f735bd55237f67e073974c9ec7aa",
+      "oneshot/case-008/trial-1": "af86ccca93521bc96756eab7832c0e74c61f2efa79ffa5ecb11875883f934f56",
+      "oneshot/case-008/trial-2": "be26e64a925a70669c727ab8435e01406bac7591bb483cf09625073a9fbb8ca4",
+      "oneshot/case-008/trial-3": "d83f0fac40d230db8db385960740ddfb5d71f6b5dc89e33e0746d09e63fc94a8"
+    },
+    "scoring_sha256": "2f044993b00a040d7d127267f243879a9adb48d6d5463b6b6b8a516d48da19d2"
+  }
+}

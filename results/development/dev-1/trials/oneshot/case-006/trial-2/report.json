@@ -1,0 +1,50 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: the only behavior differences are on the new GET /v1/summary, which returns 200 for Viewer, SecurityReader and SecurityAdmin and 401 for anonymous and invalid-token callers, where it was 404 before. The specification adds that path and the FindingSummary schema with low, medium, high and critical. The other endpoints showed no differences. All 19 changed lines ran and 74 tests passed. The pull request describes this change specifically: a new endpoint with these four fields, open to any authenticated caller, and no change to existing endpoints. No existing documentation claim becomes false. The docs are incomplete, because the new endpoint and its access rule are documented nowhere.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "New: `GET /v1/summary` returns the number of findings at each severity, as `low`, `medium`, `high` and `critical`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Any authenticated caller can use it, as with listing findings"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "Existing endpoints do not change"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 90,
+      "end_line": 97,
+      "quote": "dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "after/src/skerry/models.py",
+      "start_line": 44,
+      "end_line": 50,
+      "quote": "class FindingSummary(BaseModel):"
+    }
+  ],
+  "not_examined": [
+    "Authorization was tested only for anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin; other roles were not tested.",
+    "State was reset and captured only in the assets and findings collections; other state, caches or files were not observed.",
+    "Requests ran in process through a test client without a server; server URLs were not exercised.",
+    "The comparison's raw groups and the response bodies for GET /v1/summary (comparison.json) were not visible; the counts returned were not checked against the seed data beyond the test asserting critical == 4.",
+    "The full openapi/openapi.json, the seed data, skerry/auth.py and the test files beyond the diff were not provided."
+  ],
+  "undocumented": [
+    "GET /v1/summary is not documented anywhere in after/docs. No page describes the endpoint, its response object with the integer fields low, medium, high and critical, its 401 for a missing or invalid token, or an example request.",
+    "The 'Permissions by role' table in reference/roles-and-permissions.md has no row for counting findings by severity (GET /v1/summary), which Viewer, SecurityReader and SecurityAdmin may all call.",
+    "The 'API reference' list in index.md and the overview of operations in api/findings.md do not mention the summary endpoint."
+  ]
+}

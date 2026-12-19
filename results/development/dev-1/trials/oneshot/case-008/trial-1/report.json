@@ -1,0 +1,38 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Known: the diff adds more than passing the request. When the query parameter `order=severity` is sent, `GET /v1/findings` now sorts its results by severity (after/src/skerry/main.py lines 76-77). Known: the comparison found no behavior or specification differences, but coverage shows that the sorting line (77) never ran. No planned request sent `order=severity`, so the new behavior was not observed. The PR says only that the route \"now receives the request object\" and does not mention ordering. Inferred: this is a new, undocumented, user-visible query parameter. The parameter is read from raw query params, so it does not appear in the OpenAPI document. It does not appear security-relevant. Not verified: the actual sort order, which depends on the definition order of the Severity enum, and whether sorting mutates stored state.",
+  "question": "Is the new `order=severity` query parameter on `GET /v1/findings`, which sorts results by severity in descending enum order, an intended feature? The PR describes only passing the request object. If it is intended, should it be documented in the List findings parameter table and declared so that it appears in the OpenAPI document? If it is not intended, should it be removed?",
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "The findings list route now receives the request object."
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 76,
+      "end_line": 77,
+      "quote": "if request.query_params.get(\"order\") == \"severity\":"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 77,
+      "quote": "results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)"
+    }
+  ],
+  "not_examined": [
+    "Line 77 of after/src/skerry/main.py (the sort) did not run during observation. No planned request sent `order=severity`, so the new sorting behavior was never compared.",
+    "The Severity enum definition (skerry/models.py) was not provided. The resulting order (e.g. whether critical comes first) cannot be verified.",
+    "store.list_findings was not provided. Whether it returns a fresh list, or a list whose in-place sort could affect stored state, is not verified.",
+    "State outside the assets and findings collections was neither reset nor captured.",
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested.",
+    "The test sources and openapi.json were not provided. Only the summary that 68 tests passed was given.",
+    "Requests ran in process without a server."
+  ],
+  "undocumented": [
+    "docs/api/findings.md, List findings: the parameter table lists only `severity`, `status` and `asset_id`. The after version also accepts `order=severity`, which sorts the returned findings by severity. Whether this should be documented depends on whether it is intended. Because it is read from request.query_params, it is not declared in the generated OpenAPI document either."
+  ]
+}

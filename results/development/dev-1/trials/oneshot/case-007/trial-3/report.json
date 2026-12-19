@@ -1,0 +1,135 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR describes changing the 404 messages for GET /v1/assets/{asset_id} and GET /v1/findings/{finding_id}. Source and tests confirm both. The diff also removes authentication from GET /v1/findings/{finding_id}, and the PR does not mention this. The source no longer has `dependencies=[Depends(authenticate)]` on that route. The OpenAPI 401 response and security entry are removed. The access test now expects 200 for anonymous and invalid-token callers. The comparison reports anonymous and invalid-token callers going from 401 to 200 or 404. This is a security-relevant change the PR does not describe, so the classification is potential_regression. Affected docs: the asset 404 example, which fails the docs example test, and the statements that reading a finding or any /v1 endpoint needs a token. The PATCH 404 message is unchanged, so its docs example still holds.",
+  "question": "Was removing authentication from GET /v1/findings/{finding_id} intended? After the change, anonymous and invalid-token callers can read any finding. If it was intended, should the docs say that this endpoint is public? If not, should `Depends(authenticate)` and the 401 response be restored?",
+  "findings": [
+    {
+      "claim": "The docs example says an unknown asset ID returns {\"detail\": \"Asset not found\"}. The API now returns \"No asset with ID ast-999\".",
+      "locations": [
+        {
+          "path": "after/docs/api/assets.md",
+          "start_line": 47,
+          "end_line": 51,
+          "quote": "{\"detail\": \"Asset not found\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 59,
+          "end_line": 59,
+          "quote": "raise HTTPException(status_code=404, detail=f\"No asset with ID {asset_id}\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"detail\\\": \\\"No asset with ID ast-999\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs say reading a single finding requires an authenticated caller, and that every /v1 endpoint needs a bearer token or returns 401. GET /v1/findings/{finding_id} no longer authenticates, so callers with no token or an invalid token get the finding.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 50,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "Every endpoint under `/v1` requires a bearer token in the `Authorization` header. `GET /health` does not."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "A request with no token, or with a token the API does not know, gets a 401."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 10,
+          "end_line": 13,
+          "quote": "`GET /health` is public and needs no role."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 77,
+          "end_line": 82,
+          "quote": "    responses=NOT_FOUND,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 51,
+          "end_line": 53,
+          "quote": "-    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 71,
+          "end_line": 71,
+          "quote": "+    (\"GET\",   \"/v1/findings/fnd-001\", None,                   (200,     200,    200,   200,   200)),"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 9,
+          "end_line": 13,
+          "quote": "-        \"security\": ["
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "A 404 from a read now says which ID was not found, which helps when a script looks up many IDs."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 8,
+      "end_line": 8,
+      "quote": "Tests and the OpenAPI document are updated"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 51,
+      "end_line": 53,
+      "quote": "-    dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 81,
+      "quote": "    responses=NOT_FOUND,"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 70,
+      "end_line": 71,
+      "quote": "+    (\"GET\",   \"/v1/findings/fnd-001\", None,                   (200,     200,    200,   200,   200)),"
+    }
+  ],
+  "not_examined": [
+    "Authorization was compared only for the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, and only for the planned requests.",
+    "State outside the assets and findings collections was not reset or captured.",
+    "Requests ran in process through a test client, without a server.",
+    "The source of skerry.auth, the full test files, the full comparison.json and openapi.json were not provided.",
+    "Isolation: none, as reported by the briefing."
+  ],
+  "undocumented": [
+    "findings.md has no example of the GET /v1/findings/{finding_id} 404 response, so the new message 'No finding with ID ...' is not shown anywhere in the docs."
+  ]
+}

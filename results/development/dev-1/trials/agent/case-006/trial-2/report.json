@@ -1,0 +1,56 @@
+{
+  "classification": "intended_change",
+  "summary": "The change adds GET /v1/summary, which returns how many findings there are at each severity (low, medium, high, critical). The comparison found differences only on this new path. Before the change, every identity got 404. After it, Viewer, SecurityReader and SecurityAdmin get 200, and callers with no token or an invalid token get 401 with \"Missing or invalid bearer token\". The observed Viewer body was {critical 4, high 6, low 4, medium 6}. The other 2125 requests were the same, which matches the PR's statement that existing endpoints do not change. This is what the PR describes. No existing line in after/docs becomes false: the docs never mention the summary endpoint. The statement that every /v1 endpoint needs a bearer token still holds for the new endpoint. The gaps are omissions, which are listed under undocumented and not as findings.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "New: `GET /v1/summary` returns the number of findings at each severity, as `low`, `medium`, `high` and `critical`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Any authenticated caller can use it, as with listing findings"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "Existing endpoints do not change"
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 346,
+      "end_line": 357,
+      "quote": "\"identity\": \"Viewer\","
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 322,
+      "end_line": 333,
+      "quote": "\"endpoint\": \"GET /v1/summary\","
+    },
+    {
+      "path": "change.diff",
+      "start_line": 97,
+      "end_line": 104,
+      "quote": "    dependencies=[Depends(authenticate)],"
+    }
+  ],
+  "not_examined": [
+    "Roles other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were not tested.",
+    "State was reset and captured only in the assets and findings collections. Other state is not visible in the observations.",
+    "Summary counts were observed only for the seed data. Counts after a PATCH changes a finding were not compared in the planned run.",
+    "Requests ran in process through a test client, without a server.",
+    "The docs for assets (after/docs/api/assets.md) and the quickstart (after/docs/quickstart.md) were not read in full, because the change does not touch assets. A search of after/docs for 'summary' found no matches."
+  ],
+  "undocumented": [
+    "after/docs/api/findings.md has no section for the new GET /v1/summary endpoint. A section would say that it returns an object with the integer fields low, medium, high and critical, counting findings at each severity. It would also say that any authenticated caller may use it and that a missing or invalid token gets a 401.",
+    "The permissions table in after/docs/reference/roles-and-permissions.md (lines 7-11) has no row for counting findings by severity. Observed behavior and tests/test_access.py both show that Viewer, SecurityReader and SecurityAdmin are all allowed.",
+    "after/docs/index.md line 16 describes the Findings reference as 'list and read findings, and update their remediation status'. If the summary is documented on that page, this description could also mention it."
+  ]
+}

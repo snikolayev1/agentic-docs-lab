@@ -1,0 +1,74 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR says there is no behavior change, but behavior changed: PATCH /v1/findings/{finding_id} (for SecurityReader, 403 before and 200 after (60 requests); for SecurityReader, 403 before and 200 after (20 requests); for SecurityReader, 403 before and 404 after (4 requests); for SecurityReader, 403 before and 422 after (4 requests); for Viewer, 403 both times with a different body (88 requests)).",
+  "question": "The PR says \"No behavior changes.\", but PATCH /v1/findings/{finding_id} changed: for SecurityReader, 403 before and 200 after (60 requests); for SecurityReader, 403 before and 200 after (20 requests); for SecurityReader, 403 before and 404 after (4 requests); for SecurityReader, 403 before and 422 after (4 requests); for Viewer, 403 both times with a different body (88 requests). Was this change intended?",
+  "findings": [
+    {
+      "claim": "PATCH /v1/findings/{finding_id} changed: for SecurityReader, 403 before and 200 after (60 requests); for SecurityReader, 403 before and 200 after (20 requests); for SecurityReader, 403 before and 404 after (4 requests); for SecurityReader, 403 before and 422 after (4 requests); for Viewer, 403 both times with a different body (88 requests). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "**Access:** `SecurityAdmin` only. See [Roles and permissions](../reference/roles-and-permissions.md#permissions-by-role)."
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 97,
+          "end_line": 97,
+          "quote": "A caller without the required role gets a 403, and the finding is not changed:"
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "A request with no token, or with a token the API does not know, gets a 401. The `WWW-Authenticate` header names the scheme to use."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3369,
+          "end_line": 3369,
+          "quote": "\"status\":200"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 3369,
+          "end_line": 3369,
+          "quote": "\"status\":403"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "No behavior changes."
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3369,
+      "end_line": 3369,
+      "quote": "\"status\":200"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the requests in the plan, sent as the configured identities, in planned order. The other two orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server, so no server URL was used. A change to servers can only appear in the specification comparison.",
+    "State was reset and captured only in the collections listed under behavior.tested.state_scope.",
+    "Differences are found and grouped, not interpreted. Whether a difference is intended, a regression or documented is not judged here.",
+    "The PR description, the diff, the source code, the tests and the documentation were not read.",
+    "Each group shows its first three requests as examples. Every request in a group is listed with its line in each run file.",
+    "This report was written by fixed rules, with no model. They match text: they do not judge what the PR, the docs or the observations mean.",
+    "The rules read pr.md, comparison.json, coverage.json and after/docs, and quote the observation lines comparison.json points to. They do not read the source, the tests, test-results.json or before/.",
+    "A change counts as described only when the PR names its endpoint: by path when the PR names any path, otherwise by its resource word. For an access change the PR must also name a role. A sentence that limits its own scope, such as one saying another resource is unchanged, is not understood.",
+    "Docs lines are found by path and by section heading. A table or sentence that describes an operation in other words is not found."
+  ],
+  "undocumented": []
+}
