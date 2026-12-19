@@ -1,0 +1,26 @@
+{
+  "bundle_sha256": "874fcd08366a900a1a47c021c6ae3f14e392cea908d2de4e90b2be6e33e8ae64",
+  "case": "case-003",
+  "error": null,
+  "evaluation": "dev-1",
+  "finished_at": "2026-12-19T20:44:42+00:00",
+  "format": 1,
+  "ledger": null,
+  "manifest_sha256": "26af695c323a5f006b52c36f045a2820037bf9c2775cbdcb528627e8b9941c51",
+  "max_cost_usd": 0.0,
+  "method": "deterministic",
+  "outputs": {
+    "report.json": "17bca9275a6f7f99a2ee3595fe508d42ac1cdbabae2a480113830177368ed4b8",
+    "report.md": "599e90ce9061c531fd28b89a64c3190fc184cd96ce3ef6bbb3ebd599a9efa7b6",
+    "run.json": "39a3b92884ea775fdc6ec5d04e75dfce74dde48972b4ebe3d4045384fa0a6155"
+  },
+  "paid": false,
+  "run_status": "report_accepted",
+  "split": "development",
+  "started_at": "2026-12-19T20:44:42+00:00",
+  "status": "finished",
+  "stop_reason": null,
+  "trial": 1,
+  "type": "trial",
+  "wall_seconds": 0.007
+}

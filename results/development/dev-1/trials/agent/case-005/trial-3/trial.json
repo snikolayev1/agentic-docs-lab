@@ -1,0 +1,35 @@
+{
+  "bundle_sha256": "3869ec884bf41a852332a1bfcbafad130a5d1ee417a978154cb8479295e26b22",
+  "case": "case-005",
+  "error": null,
+  "evaluation": "dev-1",
+  "finished_at": "2026-12-19T20:58:16+00:00",
+  "format": 1,
+  "ledger": {
+    "counted_usd": "0.1363236",
+    "estimated_cost_usd": "0.1363236",
+    "ledger_id": "1fb7727fc00e193eb2996f1fedfb2548",
+    "reserve_seq": 87,
+    "run": "eval/development/dev-1/agent/case-005/trial-3",
+    "settle_seq": 88
+  },
+  "manifest_sha256": "26af695c323a5f006b52c36f045a2820037bf9c2775cbdcb528627e8b9941c51",
+  "max_cost_usd": 2.0,
+  "method": "agent",
+  "outputs": {
+    "report.json": "0df6cb44f6b4853668b0e8736514beda75f90245638cedf0179b0da39dc951dc",
+    "report.md": "29dd231d26e8c5c92902115dc5f2a3daa7ade0d409554494801109eed1167f44",
+    "run.json": "b11f4e1367dd6eb4abb604290a44243c93a87f6266be2acf1eeb1d183aecf5a3",
+    "trace.jsonl": "5a57bb79f27f01a1fe961b8b27eb1edc39a16ed3494388abe5fbc4ef7f2fa7d0",
+    "trace.md": "eb7eb0555de68a12b10c6c1dfc71afb55dccf4e08e828833de55fba929286aea"
+  },
+  "paid": true,
+  "run_status": "report_accepted",
+  "split": "development",
+  "started_at": "2026-12-19T20:57:53+00:00",
+  "status": "finished",
+  "stop_reason": null,
+  "trial": 3,
+  "type": "trial",
+  "wall_seconds": 23.577
+}

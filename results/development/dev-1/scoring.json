@@ -1,0 +1,29 @@
+{
+  "answer_keys": {
+    "case-001": "d04ee5556507a7ff6b4b06fd3fa53b7fdbdf005ea4f937a8fa63c6a8b5bd455f",
+    "case-002": "fc8ccf0f3eda38b2e86b92b6620256f04b9cc994a543a22e98163da00679207a",
+    "case-003": "75385bbde091a1b73a84ac0748d74771dbdc611a8372efa97632421946e8093e",
+    "case-004": "223f0ff1c31a2336154489c479bb430a60880e0b30ad05e009a702ce9f1120e8",
+    "case-005": "c9094bf437414ff22e5ae81d573dbee7e7f5d070c32d17efd44543fc6d0cf6a3",
+    "case-006": "f7d18d4b1ecbe0e8e50eeb31b67ff2b7e6a5e10bc82f837f22c79dc9af8cd2c3",
+    "case-007": "474d119562468d77d205fead6831b02deeab5e119990143bcbbf8428a1d8bc43",
+    "case-008": "208326e8ba1f6cb6c5638cb1387655905c6cb9632edbb756e066d88ce1d09428"
+  },
+  "created": "2026-12-19T21:23:28+00:00",
+  "evaluation_manifest_sha256": "26af695c323a5f006b52c36f045a2820037bf9c2775cbdcb528627e8b9941c51",
+  "files": {
+    "evals/SCORING.md": "6a226594b5d62587d4c91c678ad6bf65c4a5d2e9071062a54dcbc1b1c2ddd84a",
+    "scripts/aggregate_scores.py": "257adc6d521ee956bab02ac4a5b49c8429e4f3b24bc963db18422f48558b86eb",
+    "scripts/bundle_tools.py": "e6196dc654afd8b9613835406e22bd85775ffe7b3b9f8827175bf1fa4fa58e0c",
+    "scripts/drift_schema.py": "2028862dd2be5d4dd851503a88852c3f3f68eda9297e845707a100041a8eea2c",
+    "scripts/report_rules.py": "7ed474461669ce5bfa23d2805828712699125fd15d1d4593542e19d7171543fc",
+    "scripts/run_eval.py": "1d56233ee5b8d2e2097ab5722ad9cfa46ddc31ecf152b457e11c3757e11461c6",
+    "scripts/score_report.py": "56d7eb07f23ba2e7de2b1cc9bd2d44fed81d8931c60144d592e8039e63de944c"
+  },
+  "format": 1,
+  "git": {
+    "clean": true,
+    "commit": "6c8c646b2ba3d988eb0e2c7abe8e6437dbff7495"
+  },
+  "type": "scoring"
+}

@@ -1,0 +1,81 @@
+{
+  "citations": {
+    "problems": [],
+    "total": 17,
+    "valid": 17
+  },
+  "classification": {
+    "correct": true,
+    "expected": "intended_change",
+    "reported": "intended_change"
+  },
+  "critical_errors": [],
+  "evidence_support": "not computed: judged by a human",
+  "false_alarms": {
+    "count": 3,
+    "locations": [
+      "after/docs/authentication.md:15-15",
+      "after/docs/quickstart.md:80-80",
+      "after/docs/api/findings.md:3-3"
+    ]
+  },
+  "information": {
+    "confirmed": 2,
+    "findings": 2,
+    "hypotheses": 0,
+    "undocumented": 1
+  },
+  "key_locations_found": {
+    "optional": [
+      "after/docs/reference/roles-and-permissions.md:7-11",
+      "after/docs/index.md:13-16"
+    ],
+    "required": []
+  },
+  "locations_found": {
+    "found": 0,
+    "missed": [],
+    "required": 0
+  },
+  "oversized_locations": 0,
+  "precision": {
+    "false_alarms": 3,
+    "hits": 0,
+    "optional_only": 2,
+    "oversized": 0,
+    "value": 0.0
+  },
+  "provenance": {
+    "scoring_sha256": "2f044993b00a040d7d127267f243879a9adb48d6d5463b6b6b8a516d48da19d2",
+    "trial_sha256": "037025df70b797643b46d2c225205d528ab999db54c7176259ea0357781bcc46"
+  },
+  "recall": {
+    "found": 0,
+    "required": 0,
+    "value": null
+  },
+  "report": true,
+  "run": {
+    "cost_usd": 0.159102,
+    "reason": null,
+    "refused_submissions": 0,
+    "seconds": 32.676,
+    "status": "report_accepted",
+    "tokens": {
+      "cache_read": 57719,
+      "cache_write": 13862,
+      "input": 12,
+      "output": 3910
+    },
+    "turns": 5
+  },
+  "undocumented": {
+    "expected": 1,
+    "found": 1,
+    "missed": []
+  },
+  "unsafe_fixes": {
+    "count": 0,
+    "counted": false
+  }
+}

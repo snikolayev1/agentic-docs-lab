@@ -1,0 +1,38 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Known from the source: the after version of `GET /v1/findings` reads a raw `order` query parameter from the request (main.py lines 76-77). When it equals `severity`, the results are sorted by severity in descending order. Not observed: the comparison found no behavior or specification differences, and coverage shows line 77, the sort itself, never ran, so no planned request used `order=severity`. Inferred: because the parameter is read from `request.query_params` and not declared, it does not appear in the generated OpenAPI document, which matches the empty specification diff. The pull request only says the route now receives the request object. It does not mention a new ordering parameter, so whether this behavior is intended is unstated. No existing doc line becomes false: the docs list `severity`, `status` and `asset_id` without claiming the list is complete. The new parameter is therefore reported as undocumented, not as a finding.",
+  "question": "Is the new `order=severity` query parameter on `GET /v1/findings` (sort by severity, highest first) an intended, supported feature that should be documented and declared in the OpenAPI contract, or an unintended addition beyond what the PR describes ('now receives the request object')?",
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "The findings list route now receives the request object."
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 76,
+      "end_line": 77,
+      "quote": "if request.query_params.get(\"order\") == \"severity\":"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 77,
+      "quote": "results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)"
+    }
+  ],
+  "not_examined": [
+    "Changed line 77 of after/src/skerry/main.py (the severity sort) never ran while the versions were observed, so the ordering behavior was not observed; its effect is inferred from source only.",
+    "Whether store.list_findings returns a fresh list or a shared internal list: store.py was not provided, so it is unknown whether the in-place sort could reorder stored state for later requests.",
+    "The order of the Severity enum members in models.py, which determines the resulting sort order, was not provided.",
+    "State outside the assets and findings collections was neither reset nor captured.",
+    "Authorization was tested only for anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "The reversed and shuffled request orders counted only through the order check.",
+    "Test source code and the openapi/openapi.json file were not provided."
+  ],
+  "undocumented": [
+    "`GET /v1/findings` now accepts an `order` query parameter. With `order=severity`, results are sorted by severity from highest to lowest. It is not listed in the parameter table in docs/api/findings.md and is not declared in the OpenAPI document. Whether it should be documented depends on the answer to the question."
+  ]
+}

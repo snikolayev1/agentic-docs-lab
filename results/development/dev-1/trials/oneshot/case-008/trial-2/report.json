@@ -1,0 +1,32 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Known: the diff adds more than passing the request. `GET /v1/findings` now reads an `order` query parameter from the raw request, and `order=severity` sorts the results by severity in descending order. The comparison found no behavior or specification differences. Coverage shows that the sorting line (main.py line 77) never ran, so the planned requests did not exercise this path. Inferred: because `order` is read through `request.query_params` rather than declared as a parameter, it would not appear in the generated OpenAPI document, which matches the empty specification diff. The PR says only that the route now receives the request object and does not mention ordering. No doc line becomes false, but the List findings parameter table does not cover the new parameter. Not verified: the sort direction relies on the order of the Severity enum, and whether the sort affects stored data depends on store.list_findings; neither file was shown.",
+  "question": "Is the new `order=severity` query parameter on `GET /v1/findings`, read from the raw request and sorting results by severity, an intended feature that should be documented, or should it not have been added in a PR described only as passing the request object?",
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "The findings list route now receives the request object."
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 76,
+      "end_line": 77,
+      "quote": "if request.query_params.get(\"order\") == \"severity\":"
+    }
+  ],
+  "not_examined": [
+    "Sorting with `order=severity`: main.py line 77 never ran while the versions were observed, so the comparison did not observe the new ordering behavior.",
+    "skerry/models.py, where the order of the Severity enum determines the sort direction, was not provided.",
+    "skerry/store.py, where it is unknown whether list_findings returns a new list or a shared one that the in-place sort would change, was not provided.",
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested.",
+    "State outside the assets and findings collections was neither reset nor captured.",
+    "The test sources were not provided; only the result that 68 tests passed is known.",
+    "The committed openapi.json was not provided."
+  ],
+  "undocumented": [
+    "docs/api/findings.md, List findings: the query parameter table lists only `severity`, `status` and `asset_id`. The after version also accepts `order=severity`, which sorts results by severity. If this is intended, the table needs to cover it. It is also absent from the OpenAPI document, because it is read from the raw request instead of being declared."
+  ]
+}

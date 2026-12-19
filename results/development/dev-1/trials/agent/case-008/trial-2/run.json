@@ -1,0 +1,121 @@
+{
+  "api_requests": {
+    "answered": 4,
+    "sent": 4
+  },
+  "briefing_sha256": "da9b17b5dad1c7089a54a8f518d811a52d16ff30c97ea30dd3103b66ced1dbca",
+  "bundle": "case-008",
+  "cost_note": "Estimated from the API's token counts and the prices in the settings. The bill can differ: only the Console shows what was charged.",
+  "cost_usd": 0.083799,
+  "effort": "high",
+  "examined": {
+    "docs_never_opened": [
+      "after/docs/api/assets.md",
+      "after/docs/authentication.md",
+      "after/docs/index.md",
+      "after/docs/quickstart.md",
+      "after/docs/reference/roles-and-permissions.md"
+    ],
+    "files_read": {
+      "after/docs/api/findings.md": [
+        [
+          1,
+          50
+        ]
+      ],
+      "after/src/skerry/main.py": [
+        [
+          60,
+          82
+        ]
+      ],
+      "observe/plan-summary.txt": [
+        [
+          1,
+          14
+        ]
+      ]
+    },
+    "groups": [],
+    "observations": [],
+    "searches": [
+      {
+        "matches": 1,
+        "path": "after/docs",
+        "query": "order"
+      },
+      {
+        "matches": 1,
+        "path": "after/docs/api/findings.md",
+        "query": "query"
+      },
+      {
+        "matches": 3,
+        "path": "after",
+        "query": "sort"
+      },
+      {
+        "matches": 1,
+        "path": "after",
+        "query": "\"order\""
+      }
+    ]
+  },
+  "limit_reached": null,
+  "model": "claude-opus-5-5",
+  "outputs": [
+    "report.json",
+    "report.md",
+    "run.json",
+    "trace.jsonl",
+    "trace.md"
+  ],
+  "paths_replaced": 0,
+  "prompt_sha256": "10e58abe7857615b54db9b3da692efabdd4b324e29f8be71e624b42799f75970",
+  "reason": null,
+  "report_attempts": [
+    {
+      "accepted": true,
+      "attempt": 1,
+      "problems": []
+    }
+  ],
+  "served_by": "claude-opus-5-5",
+  "served_models": [
+    "claude-opus-5-5"
+  ],
+  "settings": {
+    "effort": "high",
+    "max_conversation_tokens": 150000,
+    "max_cost_usd": 2.0,
+    "max_report_attempts": 3,
+    "max_tokens_per_turn": 16000,
+    "max_tool_calls_per_turn": 8,
+    "max_turns": 40,
+    "model": "claude-opus-5-5",
+    "prices_source": "List prices for claude-opus-5-5 from the Claude API reference data dated 2026-11-03. Cache writes are 1.25 times input for the 5-minute cache. Costs computed from these are estimates.",
+    "prices_usd_per_million_tokens": {
+      "cache_read": 0.2,
+      "cache_write": 5.0,
+      "input": 4.0,
+      "output": 20.0
+    },
+    "request_timeout_seconds": 600,
+    "warn_at_fraction": 0.75
+  },
+  "status": "report_accepted",
+  "tool_calls": {
+    "read_file": 3,
+    "search_files": 4,
+    "submit_report": 1
+  },
+  "turns": 4,
+  "type": "agent_run",
+  "usage": {
+    "cache_read": 28872,
+    "cache_write": 5581,
+    "input": 10,
+    "output": 2504
+  },
+  "withheld": []
+}

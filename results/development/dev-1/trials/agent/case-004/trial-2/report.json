@@ -1,0 +1,185 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Observed: after the change, GET /v1/findings and GET /v1/findings/{finding_id} require the SecurityReader or SecurityAdmin role. The Viewer role used to get 200 (and 404/422 where applicable) and now gets 403 \"Requires role: SecurityReader or SecurityAdmin\". This covers 323 differing requests, all as Viewer. Anonymous, invalid-token, SecurityReader and SecurityAdmin behave as before. The OpenAPI spec adds a 403 response to both GET operations. The docs still say that Viewer can read findings and that any authenticated caller can do so, and the quickstart example uses the Viewer token. The docs-examples test now fails on that quickstart example. The PR says only \"Update access handling for findings\", which is too vague to show whether removing Viewer's read access was meant. This is a security-relevant change to who may read findings, so a human must confirm it. No fixes are proposed.",
+  "question": "Was it intended to remove the Viewer role's ability to list and read findings, so that both GET /v1/findings endpoints are restricted to SecurityReader and SecurityAdmin? The PR says only \"Update access handling for findings\" and does not state this change in read access.",
+  "findings": [
+    {
+      "claim": "The permissions table says Viewer may list and read findings. After the change, Viewer gets 403 on both GET findings endpoints.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 10,
+          "end_line": 10,
+          "quote": "| List and read findings | Yes | Yes | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 66,
+          "end_line": 66,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3157,
+          "end_line": 3157,
+          "quote": "{\"body\":{\"detail\":\"Requires role: SecurityReader or SecurityAdmin\"},\"headers\":{\"content-type\":\"application/json\"},\"id\":\"GET /v1/findings/fnd-001 as Viewer\""
+        },
+        {
+          "path": "change.diff",
+          "start_line": 75,
+          "end_line": 76,
+          "quote": "+    (\"GET\",   \"/v1/findings\",         None,                   (401,     401,    403,   200,   200)),"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The Findings reference says that listing and reading findings is open to any authenticated caller. Authenticated Viewer callers are now refused with 403.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 19,
+          "end_line": 19,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "comparison.json",
+          "start_line": 214,
+          "end_line": 224,
+          "quote": "\"endpoint\": \"GET /v1/findings\","
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 215,
+          "end_line": 217,
+          "quote": "\"403\": 302"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart tells readers to read findings with the Viewer token and shows a 200 response with two findings. That request now returns 403, and the docs-examples test fails on it.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 44,
+          "end_line": 52,
+          "quote": "Reading findings needs a token. Use the Viewer token, the least privileged of the three [built-in tokens](authentication.md#tokens)."
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 48,
+          "end_line": 48,
+          "quote": "Authorization: Bearer lab-viewer-token"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "HTTP/1.1 200 OK"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 157,
+          "quote": "status: docs say 200, API returned 403"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The Findings reference says that GET /v1/findings/{finding_id} returns a 404 for an unknown ID. A Viewer now gets 403 for an unknown ID, because the role is checked before the lookup.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 50,
+          "end_line": 50,
+          "quote": "`GET /v1/findings/{finding_id}` returns one finding, or a 404 if the ID does not exist."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3357,
+          "end_line": 3357,
+          "quote": "\"id\":\"GET /v1/findings/does-not-exist as Viewer\",\"outcome\":\"response\",\"state_changes\":[],\"status\":403"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "Update access handling for findings."
+    },
+    {
+      "path": "change.diff",
+      "start_line": 47,
+      "end_line": 49,
+      "quote": "-    dependencies=[Depends(authenticate)],"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 49,
+      "end_line": 49,
+      "quote": "+    dependencies=[Depends(require_roles(Role.SECURITY_READER, Role.SECURITY_ADMIN))],"
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 279,
+      "end_line": 290,
+      "quote": "\"identity\": \"Viewer\","
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were not tested.",
+    "State outside the assets and findings collections was not reset or captured.",
+    "Requests ran in process through a test client, not against a real server.",
+    "Behavior was compared only for the requests in the plan; the reversed and shuffled orders count only through the order check.",
+    "Whether the PR author intended the change, beyond the vague PR text, could not be determined."
+  ],
+  "undocumented": [
+    "If the change is intended, the docs do not say that a Viewer calling GET /v1/findings with an invalid filter value now gets 403 instead of 422, because the role is checked before the query is validated. Before the change this returned 422; that was observed in Group 2."
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The diff moves the duplicated finding lookup and its 404 (\"Finding not found\") from GET and PATCH /v1/findings/{finding_id} into one helper, finding_or_404. The route decorators did not change. That includes the authentication and SecurityAdmin role dependencies. Known: the comparison found no behavior differences across 2125 planned requests and no specification differences. All 12 changed executable lines ran while the versions were observed, and all 68 tests passed on the after version. The docs' 404 example (after/docs/api/findings.md lines 113-127) still matches the helper's status and detail text. I found no doc claim that the change makes false. This covers only the checks that ran. It is not proof that nothing changed.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "comparison.json",
+      "start_line": 397,
+      "end_line": 397,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 573,
+      "end_line": 573,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "coverage.json",
+      "start_line": 63,
+      "end_line": 63,
+      "quote": "\"result\": \"all_reached\","
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 80,
+      "quote": "raise HTTPException(status_code=404, detail=\"Finding not found\")"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 96,
+      "end_line": 96,
+      "quote": "dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],"
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "Request orders other than the planned order, except through the supervisor's order check.",
+    "State outside the assets and findings collections (other module variables, caches, files).",
+    "Server URLs and deployment: requests ran in process through a test client.",
+    "Requests not in the plan, and behavior that depends on data, state, time or settings the plan did not vary.",
+    "Only 'Finding not found' was searched in the docs; I did not read the docs through end to end, because no behavior or specification difference was found to trace."
+  ],
+  "undocumented": []
+}

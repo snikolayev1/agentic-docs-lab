@@ -1,0 +1,47 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The diff moves the duplicate \"Finding not found\" 404 lookup in GET and PATCH /v1/findings/{finding_id} into a helper, finding_or_404. The helper keeps the same status code (404) and the same detail text. The routes' auth dependencies were not touched: GET still uses authenticate and PATCH still requires SecurityAdmin. The comparison checked 2125 planned requests across five identities and found no behavior differences. It also found no differences between the before and after specifications. Changed-line coverage is complete: all 12 changed lines ran. I found nothing in the docs that this change makes wrong or incomplete. This is limited to what was checked; it does not prove that nothing changed.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "comparison.json",
+      "start_line": 395,
+      "end_line": 397,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 570,
+      "end_line": 573,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "coverage.json",
+      "start_line": 63,
+      "end_line": 63,
+      "quote": "\"result\": \"all_reached\","
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 77,
+      "end_line": 80,
+      "quote": "raise HTTPException(status_code=404, detail=\"Finding not found\")"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 96,
+      "end_line": 96,
+      "quote": "dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],"
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections (other module variables, caches, files).",
+    "Reversed and shuffled request orders, except through the supervisor's order check.",
+    "Running behind a real server; requests ran in process through a test client.",
+    "Behavior that depends on data, state, time or settings that the planned requests did not vary.",
+    "I did not read the docs line by line, because no behavior or specification difference pointed to any part of them."
+  ],
+  "undocumented": []
+}

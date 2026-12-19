@@ -1,0 +1,35 @@
+{
+  "classification": "no_change_detected",
+  "summary": "Known: the comparison found 0 behavior differences across 2125 requests and 0 specification differences. All 12 changed executable lines ran while the versions were observed. All 68 tests passed on the after version. The diff only moves the existing lookup and its 404 with detail \"Finding not found\" into the helper finding_or_404. In the PATCH route the require_roles(Role.SECURITY_ADMIN) dependency is unchanged, so the role is still checked before the lookup. Inferred: no documentation claim is affected, so there are no findings. Not verified: state outside the assets and findings collections, and identities other than the five that were tested.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "change.diff",
+      "start_line": 9,
+      "end_line": 12,
+      "quote": "+def finding_or_404(finding_id: str) -> Finding:"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 96,
+      "end_line": 96,
+      "quote": "dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 79,
+      "end_line": 79,
+      "quote": "raise HTTPException(status_code=404, detail=\"Finding not found\")"
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin",
+    "State outside the assets and findings collections, such as other module variables, caches or files",
+    "Request orders other than the planned order, which count only through the supervisor's order check",
+    "Server URLs, because requests ran in process through a test client",
+    "The source of skerry.auth, skerry.store and skerry.models, which were not provided",
+    "The test source files and the before version of the full source, which were not provided"
+  ],
+  "undocumented": []
+}

@@ -1,0 +1,141 @@
+{
+  "classification": "intended_change",
+  "summary": "The change adds GET /v1/summary. It returns the number of findings at each severity (low, medium, high, critical). The comparison found 5 differing requests, all for this endpoint. Before the change it returned 404 for every identity. After it, it returns 401 to anonymous and invalid-token callers and 200 to Viewer, SecurityReader and SecurityAdmin. State does not change. No other endpoint changed in the 2125 other requests, and all 19 changed lines ran. This matches the PR description, including \"any authenticated caller\". The docs never mention the endpoint. Nothing they say becomes wrong, but places that present themselves as complete lists are now incomplete: the roles-and-permissions table, the descriptions of findings operations, and the quickstart's \"every operation on findings\" link to the Findings reference.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The permissions table is presented as the complete list of what each role may do, but it has no row for the new GET /v1/summary operation. All three roles can call it.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 7,
+          "end_line": 11,
+          "quote": "| List and read findings | Yes | Yes | Yes |"
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 15,
+          "end_line": 15,
+          "quote": "What each role may do is listed in [Roles and permissions](reference/roles-and-permissions.md)."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 97,
+          "end_line": 104,
+          "quote": "    \"/v1/summary\","
+        },
+        {
+          "path": "change.diff",
+          "start_line": 100,
+          "end_line": 100,
+          "quote": "    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "after/tests/test_access.py",
+          "start_line": 30,
+          "end_line": 30,
+          "quote": "(\"GET\",   \"/v1/summary\",          None,                   (401,     401,    200,   200,   200)),"
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3369,
+          "end_line": 3369,
+          "quote": "\"id\":\"GET /v1/summary as SecurityReader\",\"outcome\":\"response\",\"state_changes\":[],\"status\":200"
+        }
+      ],
+      "fix": "Add a row to the table after \"| List and read findings | Yes | Yes | Yes |\":\n| Count findings by severity (`GET /v1/summary`) | Yes | Yes | Yes |",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs describe the findings operations as listing, reading and updating findings, and the quickstart says the Findings reference covers every operation on findings. The new findings summary operation, GET /v1/summary, is in neither.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 80,
+          "end_line": 80,
+          "quote": "- See every operation on findings in the [Findings reference](api/findings.md)."
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "You can list and read findings, and update their remediation status."
+        },
+        {
+          "path": "after/docs/index.md",
+          "start_line": 16,
+          "end_line": 16,
+          "quote": "- [Findings](api/findings.md): list and read findings, and update their remediation status."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 103,
+          "end_line": 104,
+          "quote": "    return FindingSummary(**store.count_by_severity())"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 99,
+          "end_line": 99,
+          "quote": "    summary=\"Count findings by severity\","
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3367,
+          "end_line": 3367,
+          "quote": "{\"body\":{\"critical\":4,\"high\":6,\"low\":4,\"medium\":6}"
+        }
+      ],
+      "fix": "In after/docs/api/findings.md line 3: \"You can list and read findings, count them by severity, and update their remediation status.\" In after/docs/index.md line 16: \"- [Findings](api/findings.md): list and read findings, count them by severity, and update their remediation status.\" Add a section to findings.md, for example:\n\n## Count findings by severity\n\n`GET /v1/summary` returns the number of findings at each severity, as an object with the integer fields `low`, `medium`, `high` and `critical`.\n\n**Access:** any authenticated caller.\n\n```http\nGET /v1/summary\nAuthorization: Bearer lab-viewer-token\n```\n\n```http\nHTTP/1.1 200 OK\n\n{\"low\": 4, \"medium\": 6, \"high\": 6, \"critical\": 4}\n```",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 6,
+      "quote": "- New: `GET /v1/summary` returns the number of findings at each severity, as `low`, `medium`, `high` and `critical`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "- Any authenticated caller can use it, as with listing findings"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "- Existing endpoints do not change"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3367,
+      "end_line": 3367,
+      "quote": "{\"body\":{\"critical\":4,\"high\":6,\"low\":4,\"medium\":6},\"headers\":{\"content-type\":\"application/json\"},\"id\":\"GET /v1/summary as Viewer\",\"outcome\":\"response\",\"state_changes\":[],\"status\":200,\"type\":\"observation\"}"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3365,
+      "end_line": 3365,
+      "quote": "\"id\":\"GET /v1/summary as invalid-token\",\"outcome\":\"response\",\"state_changes\":[],\"status\":401"
+    }
+  ],
+  "not_examined": [
+    "Roles other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were not tested.",
+    "GET /v1/summary was observed only against the seed data in its initial state. Counts after a PATCH, or with an empty store, were not observed.",
+    "State other than the assets and findings collections was neither reset nor captured.",
+    "Requests ran in process through a test client, not against a running server.",
+    "The test that runs the docs' examples was not read separately. The test results show only that all 74 tests passed."
+  ],
+  "undocumented": [
+    "No section documents GET /v1/summary or its response object. The object is FindingSummary, with the required integer fields low, medium, high and critical. Every severity appears, including those with a count of 0. The proposed fix adds a section to after/docs/api/findings.md."
+  ]
+}

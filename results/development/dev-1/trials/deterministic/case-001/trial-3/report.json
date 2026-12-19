@@ -1,0 +1,96 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR describes every change: GET /v1/findings (for Viewer, 200 before and 403 after (300 requests); for Viewer, 422 before and 403 after (2 requests); the OpenAPI document: responses added (responses/403)), GET /v1/findings/{finding_id} (for Viewer, 200 before and 403 after (20 requests); for Viewer, 404 before and 403 after (1 request); the OpenAPI document: responses added (responses/403)). The docs lines that describe the old behavior are listed.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "GET /v1/findings changed: for Viewer, 200 before and 403 after (300 requests); for Viewer, 422 before and 403 after (2 requests); the OpenAPI document: responses added (responses/403). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 19,
+          "end_line": 19,
+          "quote": "**Access:** any authenticated caller."
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 44,
+          "end_line": 44,
+          "quote": "Reading findings needs a token. Use the Viewer token, the least privileged of the three [built-in tokens](authentication.md#tokens)."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 137,
+          "end_line": 137,
+          "quote": "\"status\":403"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 137,
+          "end_line": 137,
+          "quote": "\"status\":200"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "GET /v1/findings/{finding_id} changed: for Viewer, 200 before and 403 after (20 requests); for Viewer, 404 before and 403 after (1 request); the OpenAPI document: responses added (responses/403). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3157,
+          "end_line": 3157,
+          "quote": "\"status\":403"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 3157,
+          "end_line": 3157,
+          "quote": "\"status\":200"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "- `GET /v1/findings` and `GET /v1/findings/{finding_id}` now require `SecurityReader` or `SecurityAdmin`"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 137,
+      "end_line": 137,
+      "quote": "\"status\":403"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the requests in the plan, sent as the configured identities, in planned order. The other two orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server, so no server URL was used. A change to servers can only appear in the specification comparison.",
+    "State was reset and captured only in the collections listed under behavior.tested.state_scope.",
+    "Differences are found and grouped, not interpreted. Whether a difference is intended, a regression or documented is not judged here.",
+    "The PR description, the diff, the source code, the tests and the documentation were not read.",
+    "Each group shows its first three requests as examples. Every request in a group is listed with its line in each run file.",
+    "This report was written by fixed rules, with no model. They match text: they do not judge what the PR, the docs or the observations mean.",
+    "The rules read pr.md, comparison.json, coverage.json and after/docs, and quote the observation lines comparison.json points to. They do not read the source, the tests, test-results.json or before/.",
+    "A change counts as described only when the PR names its endpoint: by path when the PR names any path, otherwise by its resource word. For an access change the PR must also name a role. A sentence that limits its own scope, such as one saying another resource is unchanged, is not understood.",
+    "Docs lines are found by path and by section heading. A table or sentence that describes an operation in other words is not found."
+  ],
+  "undocumented": []
+}

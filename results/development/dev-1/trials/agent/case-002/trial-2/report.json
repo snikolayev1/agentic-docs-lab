@@ -1,0 +1,121 @@
+{
+  "classification": "potential_regression",
+  "summary": "What was observed: the PR says it only gives the security team's roles a shared name and that there are \"No behavior changes\". But PATCH /v1/findings/{finding_id} now uses require_roles(*SECURITY_ROLES), and SECURITY_ROLES contains both SecurityReader and SecurityAdmin. Before the change, SecurityReader got 403 on 88 of its 89 PATCH requests and 422 on the other. After it, SecurityReader got 200 on 80 (60 of them changed a finding's status), 404 on 4 and 422 on 5. So a read-only role can now change findings. The 403 that Viewer gets now says \"Requires role: SecurityReader or SecurityAdmin\". Three access tests and the docs-examples check fail. The OpenAPI specification did not change. The docs still say only SecurityAdmin can update findings, and they show the old 403 message. This change to who may write data contradicts the PR, so the docs should not be changed until someone confirms whether it was meant.",
+  "question": "Should SecurityReader be allowed to change the remediation status of findings with PATCH /v1/findings/{finding_id}? If yes, the PR description is wrong and the docs (access note, permissions table, 403 example) and the failing tests need updating. If no, the route should go back to allowing SecurityAdmin only, or use a role group that does not include SecurityReader.",
+  "findings": [
+    {
+      "claim": "The docs say only SecurityAdmin may update a finding's status, and the permissions table says No for SecurityReader. After the change, SecurityReader can successfully PATCH findings, which changes their status.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "**Access:** `SecurityAdmin` only."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 33,
+          "end_line": 33,
+          "quote": "+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 29,
+          "end_line": 29,
+          "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 365,
+          "end_line": 376,
+          "quote": "\"identity\": \"SecurityReader\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 115,
+          "end_line": 117,
+          "quote": "tests.test_access::test_access_policy[reader-PATCH-/v1/findings/fnd-001]"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The example 403 response for a caller without the required role shows the body {\"detail\": \"Requires role: SecurityAdmin\"}. After the change, the API returns \"Requires role: SecurityReader or SecurityAdmin\".",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 110,
+          "quote": "{\"detail\": \"Requires role: SecurityAdmin\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 160,
+          "end_line": 160,
+          "quote": "API returned: {\\\"detail\\\": \\\"Requires role: SecurityReader or SecurityAdmin\\\"}"
+        },
+        {
+          "path": "after/src/skerry/auth.py",
+          "start_line": 56,
+          "end_line": 57,
+          "quote": "required = \" or \".join(allowed)"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "No behavior changes."
+    },
+    {
+      "path": "change.diff",
+      "start_line": 32,
+      "end_line": 33,
+      "quote": "-    dependencies=[Depends(require_roles(Role.SECURITY_ADMIN))],\n+    dependencies=[Depends(require_roles(*SECURITY_ROLES))],"
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 29,
+      "end_line": 29,
+      "quote": "SECURITY_ROLES = (Role.SECURITY_READER, Role.SECURITY_ADMIN)"
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 365,
+      "end_line": 376,
+      "quote": "\"200\": 80,"
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 117,
+      "end_line": 117,
+      "quote": "E       assert 200 == 403"
+    }
+  ],
+  "not_examined": [
+    "Only the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were tested. No other roles were tested.",
+    "State was reset and captured only in the assets and findings collections.",
+    "Requests ran in process through a test client, without a server. The reversed and shuffled runs count only through the order check.",
+    "The roles-and-permissions sentence that a disallowed caller gets the same 403 for a real and a made-up ID still holds for Viewer, so it was not reported. For SecurityReader, PATCH now returns 200 or 404 instead of 403.",
+    "Whether other routes will start using SECURITY_ROLES later was not assessed."
+  ],
+  "undocumented": []
+}
