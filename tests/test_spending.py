@@ -88,10 +88,11 @@ def fail(what):
 # --- 4.2a The switch, the key and the client -----------------------------------------------------------
 
 
-def test_the_committed_policy_is_off_and_exact():
-    # The guard on the committed switch. The owner's activation commit changes this line with the two constants;
-    # every other test sets the switch it needs, so that commit changes nothing else.
-    assert spending.PAID_EXECUTION is False and spending.PROVIDER_LIMIT_DECISION == ""
+def test_the_committed_policy_is_exact():
+    # The guard on the committed switch, changed by the owner's activation commit on 2026-12-19. Every other test
+    # sets the switch it needs. Turning paid execution off again means changing this line with the two constants.
+    assert spending.PAID_EXECUTION is True
+    assert spending.PROVIDER_LIMIT_DECISION.startswith("2026-12-19: the Anthropic organization has a $45 monthly")
     assert (spending.PROJECT_BUDGET_USD, spending.HOLDOUT_RESERVE_USD, spending.RUN_LIMIT_USD) == (
         Decimal("40.00"), Decimal("16.00"), Decimal("2.00"))
     assert spending.MAX_OUTPUT_TOKENS == 16000 and spending.PRICE_CHECK_MAX_AGE_DAYS == 30
