@@ -185,12 +185,73 @@ def test_every_method_gets_the_same_bundle(project):
     assert [c[0] for c in agent.calls] == [c[0] for c in other.calls] == ["case-001"]
 
 
-def test_methods_planned_for_later_milestones_are_refused_by_name(project):
+def test_git_ignores_holdout_answer_keys_but_not_development_keys():
+    """Holdout keys stay out of the public repository until the holdout evaluation is complete (CLAUDE.md)."""
+    def ignored(path):
+        return subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", "--no-index", path]).returncode == 0
+    assert ignored("evals/holdout/holdout-001/answer.json")
+    assert ignored("evals/holdout/h1/nested/answer.json")
+    assert not ignored("evals/cases/case-001/answer.json")
+    assert not ignored("evals/holdout/holdout-001/case.json")
+
+
+def test_the_oneshot_method_is_refused_by_name_until_milestone_4_4(project):
     h = Harness(root=project, prepare=Prepared())
-    for name, milestone in (("deterministic", "4.3"), ("oneshot", "4.4")):
-        with pytest.raises(Refused, match=milestone):
-            h.run("development", "dev-1", [name], ["case-001"], 1)
+    with pytest.raises(Refused, match="4.4"):
+        h.run("development", "dev-1", ["oneshot"], ["case-001"], 1)
     assert not evaluation_dir(project).exists()
+
+
+def test_the_deterministic_baseline_runs_scores_and_exports_through_the_harness(project):
+    import baseline_deterministic
+
+    h = Harness(root=project, prepare=Prepared())
+    result = h.run("development", "dev-1", ["deterministic"], ["case-001"], 2)
+    assert result["status"] == "finished" and result["ran"] == 2
+    folder = evaluation_dir(project)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["methods"]["deterministic"]["paid"] is False
+    assert manifest["methods"]["deterministic"]["check_rules"] is True
+    assert manifest["methods"]["deterministic"]["config"]["rules_sha256"] == baseline_deterministic.rules_sha256()
+    assert "scripts/baseline_deterministic.py" in manifest["files"]
+    trials = [folder / "trials" / "deterministic" / "case-001" / f"trial-{n}" for n in (1, 2)]
+    for trial_dir in trials:
+        trial = json.loads((trial_dir / "trial.json").read_text(encoding="utf-8"))
+        assert (trial["status"], trial["run_status"], trial["ledger"]) == ("finished", "report_accepted", None)
+    assert (trials[0] / "report.json").read_bytes() == (trials[1] / "report.json").read_bytes()
+    aggregate = h.score("development", "dev-1")
+    (group,) = aggregate["groups"]
+    assert group["method"] == "deterministic" and group["trials"] == 2
+    assert group["classification"]["confusion"] == {"intended_change": {"intended_change": 2}}
+    exported = h.export("development", "dev-1")
+    assert (exported / "trials" / "deterministic" / "case-001" / "trial-1" / "report.json").is_file()
+
+
+def test_the_deterministic_baseline_runs_while_paid_execution_is_off_and_spends_nothing(project, monkeypatch):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)
+    before = spending.summary(project)
+    result = Harness(root=project, prepare=Prepared()).run("development", "dev-1", ["deterministic"], ["case-001"], 1)
+    assert result["status"] == "finished"
+    assert spending.summary(project) == before
+
+
+def test_a_deterministic_trial_whose_report_breaks_the_rules_is_scored_as_no_report(project, monkeypatch):
+    import baseline_deterministic
+
+    real = baseline_deterministic.decide
+
+    def broken(bundle):
+        report, decisions, why = real(bundle)
+        report["classification_evidence"] = []
+        return report, decisions, why
+
+    monkeypatch.setattr(baseline_deterministic, "decide", broken)
+    h = Harness(root=project, prepare=Prepared())
+    assert h.run("development", "dev-1", ["deterministic"], ["case-001"], 1)["status"] == "finished"
+    trial_dir = evaluation_dir(project) / "trials" / "deterministic" / "case-001" / "trial-1"
+    assert json.loads((trial_dir / "trial.json").read_text(encoding="utf-8"))["run_status"] == "report_rejected"
+    assert not (trial_dir / "report.json").exists()
+    assert h.score("development", "dev-1")["groups"][0]["no_report"] == 1
 
 
 @pytest.mark.parametrize("name", ["", "Dev 1", "../escape", "a/b", "x" * 60])

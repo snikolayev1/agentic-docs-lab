@@ -86,7 +86,7 @@ FORMAT = 1
 SPLITS = {"development": "evals/cases", "holdout": "evals/holdout"}
 FREEZE_TAG = "phase-4-freeze"
 MICRO = Decimal("0.000001")
-PLANNED = {"deterministic": "4.3", "oneshot": "4.4"}
+PLANNED = {"oneshot": "4.4"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 TERMINAL = ("finished", "failed", "uncertain", "invalid", "interrupted")
 # Run statuses that measure the method. Any other ends the trial as failed, uncertain or invalid.
@@ -95,7 +95,8 @@ MEASURED = {"report_accepted", "report_rejected", "no_report", "refused", "budge
 HASHED = ["requirements.lock.txt", "evals/SCORING.md", "evals/observe.json", "agent/prompt.md", "agent/settings.json"]
 HASHED_SCRIPTS = ["score_report.py", "aggregate_scores.py", "report_rules.py", "drift_schema.py", "changed_coverage.py",
                   "bundle_tools.py", "investigate.py", "prepare_case.py", "build_case.py", "supervise_runs.py",
-                  "run_requests.py", "plan_requests.py", "compare_runs.py", "run_eval.py", "spending.py"]
+                  "run_requests.py", "plan_requests.py", "compare_runs.py", "run_eval.py", "spending.py",
+                  "baseline_deterministic.py"]
 # What decides a score, hashed into scoring.json when the evaluation is scored.
 SCORING_FILES = ["evals/SCORING.md", "scripts/score_report.py", "scripts/aggregate_scores.py",
                  "scripts/report_rules.py", "scripts/drift_schema.py", "scripts/bundle_tools.py", "scripts/run_eval.py"]
@@ -384,6 +385,20 @@ def agent_method(root: Path = ROOT, client=None) -> Method:
                   config=config, settings=settings, client=client)
 
 
+def deterministic_method() -> Method:
+    """The deterministic baseline (scripts/baseline_deterministic.py): fixed rules, no model, nothing spent.
+
+    Its reports are scored with check_rules, like every method whose reports report_rules did not accept."""
+    import baseline_deterministic
+
+    def run(bundle: Path, output: Path, session) -> None:
+        baseline_deterministic.run(bundle, output)
+
+    config = {"script": "scripts/baseline_deterministic.py", "rules_sha256": baseline_deterministic.rules_sha256(),
+              "model": None}
+    return Method(name="deterministic", run=run, paid=False, max_cost_usd=0.0, check_rules=True, config=config)
+
+
 class Harness:
     def __init__(self, root: Path = ROOT, methods: dict | None = None, prepare=None, evaluations: Path | None = None):
         self.root = Path(root)
@@ -409,6 +424,8 @@ class Harness:
         if name == "agent" and name not in self.methods:
             spending.gate()  # refused before anything of the agent is read
             self.methods["agent"] = agent_method(self.root)
+        if name == "deterministic" and name not in self.methods:
+            self.methods["deterministic"] = deterministic_method()
         if name not in self.methods:
             raise Refused(f"unknown method {name!r}")
         method = self.methods[name]
