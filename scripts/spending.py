@@ -69,11 +69,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # --- Policy. Each value changes only in a commit of the owner's, with a log entry that says why. ---
 
-# The switch. Off until the owner turns it on, after milestone 4.2 is reviewed.
-PAID_EXECUTION = False
+# The switch. Turned on by the owner on 2026-12-19 (IMPLEMENTATION_LOG.md, "paid execution turned on").
+PAID_EXECUTION = True
 # The owner's decision about a spend limit on Anthropic's side: which limit was set in the Console, or why none
 # was. The project's ledger does not replace that limit, so paid execution needs the decision recorded here.
-PROVIDER_LIMIT_DECISION = ""
+PROVIDER_LIMIT_DECISION = (
+    "2026-12-19: the Anthropic organization has a $45 monthly spend limit, which the agentic-docs-lab workspace "
+    "that holds this project's key inherits, and that workspace has a $30 spend notification. The project ledger's "
+    "$40 budget, $16 holdout reserve and $2 run cap are separate, and apply to every run before a request is sent."
+)
 PROJECT_BUDGET_USD = Decimal("40.00")    # every paid run governed from activation: both splits and direct runs
 HOLDOUT_RESERVE_USD = Decimal("16.00")   # provisional; only holdout runs may use it
 RUN_LIMIT_USD = Decimal("2.00")          # the most a run's estimate may reach

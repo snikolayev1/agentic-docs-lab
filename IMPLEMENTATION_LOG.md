@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it. 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) built on `phase-4/oneshot-baseline`, for review; its real-call check waits for paid activation |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`); its real-call check waits for the first paid run. Paid execution turned on by the owner's activation PR (2026-12-19) |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`), refined for GitHub readers in the 4.4 PR. Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
@@ -1555,14 +1555,30 @@ Checking that order showed what I had said was not a blocker was one. Three test
 
 **Not verified:** a real call. The structured-output request has never been sent, so whether the API accepts this schema, and what the answer costs, are unknown until the activation run.
 
+### 2026-12-19, paid execution turned on
+
+The owner merged 4.4 as PR #17 (`986e39f`) and did the steps that need no code, in the order in `design/evaluation.md`:
+- **Provider-side limit.** The Anthropic organization has a $45 monthly spend limit, which the `agentic-docs-lab` workspace inherits. That workspace has a $30 spend notification, and the API key belongs to it. The organization limit also covers any other use of the organization.
+- **Ledger.** `spending.py init` created ledger `1fb7727fc00e193eb2996f1fedfb2548`.
+- **Prices.** `spending.py check-prices` recorded a check on 2026-12-19 of price table `f33dc421cbb6` (`claude-opus-5-5`: input $4, output $20, cache write $5, cache read $0.20 per million tokens) against the pricing page in the Claude docs.
+- `spending.py status` before the activation commit: 2 ledger entries, nothing counted, no flags. Admission was refused only because the switch was off.
+
+**The activation PR** sets `PAID_EXECUTION = True` and records the decision in `PROVIDER_LIMIT_DECISION`. It also changes the one test that guards the committed values, renamed `test_the_committed_policy_is_exact`, and corrects `.env.example`. The budget is unchanged: $40 in all, $16 of it reserved for the holdouts, $2 per run. The README and `design/evaluation.md` no longer say paid execution is off.
+
+**Checks**
+- **A fresh clone.** In a scratch copy with the switch on, an empty Git repository, no ledger and no key, `run_cases.py case-001` stopped before preparing anything (exit code 1, "there is no spending ledger"), and `status` gave the same reason for both splits.
+- **Tests.** `tests\test_spending.py`: 151 passed. The full suite, with the switch on: 1154 passed and 1 skipped (the link test), in 4 min 55 s. The tests cannot reach the project's ledger, key or the network whatever the switch says: an automatic fixture refuses all three.
+- **Admission.** With the switch on, `spending.py status` says a run would be admitted for both splits, and the ledger still has 2 entries: the check wrote nothing.
+
+**Not done.** No paid call has been made. The first is the 4.4 acceptance check, one one-shot run on case-001. 4.5 waits until its response has been reviewed.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner reviews and merges the 4.4 pull request.
-2. The owner activates paid execution (`design/evaluation.md`, "Turning paid execution on"): the provider-side limit and the key in `.env`, `init`, a price check, then the commit that turns it on.
-3. The 4.4 acceptance check: one one-shot run on case-001 through the harness, its recorded request and answer inspected, and its estimate compared with the Console.
-4. Cases 005–008, then 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
+1. The owner merges the activation PR, then confirms that `spending.py status` admits a run.
+2. The 4.4 acceptance check: one one-shot run on case-001 through the harness, its recorded request and answer inspected, and its estimate compared with the Console.
+3. Cases 005–008, then 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 

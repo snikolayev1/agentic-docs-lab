@@ -11,7 +11,7 @@ A working prototype, with a measurement framework around it.
 - **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current version has not yet made a real call.
 - **Built and tested offline, never run against the real API:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on the four development cases.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
-- **Not yet:** evaluation results. Paid execution is off in the code, and turning it on is a separate, deliberate step. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
+- **Not yet:** evaluation results. Paid execution has been on since 2026-12-19, under the spending limits below, and the first paid check has not run yet. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
 
 ## Contents
 
@@ -317,19 +317,9 @@ The same bundle gives the same files every time.
 
 ### Paid runs
 
-Paid execution is disabled in this version. Every command that would call the Claude API refuses, sends nothing, and exits with code 2:
+Paid execution is on in the code, but a paid run also needs a spending ledger, a price check from the last 30 days and an API key, all local to one clone. A fresh clone has none of them, so every command that would call the Claude API stops before preparing or sending anything, and says why. `.\.venv\Scripts\python.exe scripts\spending.py status` shows the state of the spending gate without changing anything. The only file it creates is an empty lock file under `.git\`.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\run_cases.py case-001
-```
-
-```text
-Refused: paid execution is off (PAID_EXECUTION in scripts/spending.py), so nothing is sent to the Claude API. The owner turns it on in a commit of their own
-```
-
-`.\.venv\Scripts\python.exe scripts\spending.py status` shows the state of the spending gate without changing anything. The only file it creates is an empty lock file under `.git\`.
-
-Turning paid runs on is a deliberate step by the owner. First, while the code still refuses: a decision about a spend limit on the provider's side, the API key in a `.env` file created from `.env.example` (Git ignores it; never set it as a user or system environment variable), a ledger created once, and a recorded check of the price table. Last, a commit that sets `PAID_EXECUTION`. The steps, the recovery commands and what they guarantee are in [design/evaluation.md](design/evaluation.md#paid-runs-42), under "Paid runs".
+The owner turned paid runs on in steps. First, while the code still refused: a decision about a spend limit on the provider's side, the API key in a `.env` file created from `.env.example` (Git ignores it; never set it as a user or system environment variable), a ledger created once, and a recorded check of the price table. Last, a commit that set `PAID_EXECUTION`. The steps, the recovery commands and what they guarantee are in [design/evaluation.md](design/evaluation.md#paid-runs-42), under "Paid runs".
 
 ## Evaluation
 
@@ -432,7 +422,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 
 ### Spending safeguards
 
-- Paid execution is off in the code. Turning it on takes a deliberate commit, which must also record a decision about a spend limit on the provider's side.
+- Paid execution is a switch in the code, turned on in a deliberate commit that also records the decision about a spend limit on the provider's side.
 - Only one process in a clone can make paid runs at a time. The operating system releases the lock when that process ends, however it ends.
 - An append-only ledger records each run:
   - It lives inside `.git`, so cleaning the working folders can't erase it.

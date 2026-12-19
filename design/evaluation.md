@@ -192,7 +192,7 @@ So case-003 stays `no_change_detected`: all 12 of its changed lines ran. A case-
 
 `scripts/run_eval.py` has four commands: `run`, `score`, `verify` and `export`. This section describes it as corrected after the independent review of 4.1.
 
-**Paid execution is off.** `run` refuses every paid method before anything of it is read. Milestone 4.2 added the two safeguards a paid evaluation needs: one process at a time, and budget enforcement that holds while a trial runs ("Paid runs", below). The owner turns paid execution on in a commit of their own, after deciding on a provider-side spend limit and checking the prices. Methods that cost nothing run now.
+**Paid execution.** While it is off, `run` refuses every paid method before anything of it is read. Milestone 4.2 added the two safeguards a paid evaluation needs: one process at a time, and budget enforcement that holds while a trial runs ("Paid runs", below). The owner turned paid execution on in a commit of their own on 2026-12-19, after deciding on a provider-side spend limit and checking the prices. Methods that cost nothing run either way.
 
 **Layout.** Everything is under `work/evaluations/<split>/<evaluation>/`, which Git ignores:
 - `manifest.json`
@@ -304,7 +304,7 @@ Every request to the Claude API goes through `scripts/spending.py`, whichever sc
 - *Counted*: what the ledger counts for a run: its estimated cost, plus the predicted maximum of each request that got no answer. A run that never settled counts its whole cap.
 - *Provider-billed cost*: what Anthropic charges. Only the Console shows it, and it can differ from the estimate.
 
-**The switch.** A paid run is refused unless `PAID_EXECUTION` is on and `PROVIDER_LIMIT_DECISION` records the owner's decision about a spend limit on Anthropic's side, which the project's ledger does not replace. Each entry point checks both before it reads the key, takes the lock or prepares anything. Both are off in the code. The owner turns them on in a commit of their own.
+**The switch.** A paid run is refused unless `PAID_EXECUTION` is on and `PROVIDER_LIMIT_DECISION` records the owner's decision about a spend limit on Anthropic's side, which the project's ledger does not replace. Each entry point checks both before it reads the key, takes the lock or prepares anything. The owner turned both on in a commit of their own on 2026-12-19. The test that guards the committed values changes with them, and no other test depends on them.
 
 **The lock.** One file, `.git/agentic-docs-lab/spending/spending.lock`: `msvcrt` on Windows, `flock` on Linux.
 - A second process is refused, never kept waiting.
@@ -335,7 +335,7 @@ Each answer is checked against its prediction and the price table: its token cou
 2. `spending.py init`, once, to create the ledger.
 3. `spending.py check-prices`, to record a check of the price table against the provider's published prices. It must be repeated after 30 days.
 4. `spending.py status`: the ledger is present, the prices are checked, and admission still says paid execution is off.
-5. A commit of its own, through a pull request: `PAID_EXECUTION = True`, the decision from step 1 in `PROVIDER_LIMIT_DECISION`, and the matching line of `test_the_committed_policy_is_off_and_exact`, the test that guards the committed switch. No other test depends on the committed value.
+5. A commit of its own, through a pull request: `PAID_EXECUTION = True`, the decision from step 1 in `PROVIDER_LIMIT_DECISION`, and the matching line of `test_the_committed_policy_is_exact` (then named `test_the_committed_policy_is_off_and_exact`), the test that guards the committed switch. No other test depends on the committed value.
 6. After the merge, `spending.py status` says a run would be admitted.
 7. One run, the acceptance check of Milestone 4.4: `run_eval.py run --split development --evaluation <name> --methods oneshot --cases case-001 --trials 1`. Read its `context.md`, `request.json`, `response.json` and report, and compare its estimated cost with the Console. Milestone 4.5 waits until that response has been reviewed.
 
