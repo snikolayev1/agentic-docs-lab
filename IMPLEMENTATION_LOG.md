@@ -13,9 +13,9 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) committed as `dc75cdc` in PR #14. The review's four recovery defects are fixed on the branch, not yet committed. Paid execution stays off |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
-| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
+| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README approved by the owner on 2026-12-19 and proposed in its own PR. Reproducible results and the publication review wait for Phase 4 |
 
 The demo and the evaluated version are different claims. A working demo says nothing about accuracy.
 
@@ -1470,11 +1470,19 @@ On `dc75cdc` the new and changed tests fail (33 of 41 selected). Some fail only 
 
 **Not yet verified:** the new tests on Linux, until the owner pushes.
 
+### 2026-12-19, PR #14 merged; the README
+
+The owner committed the review fixes as `c670e9b` and merged PR #14 as `246d2da`. The spending-tests workflow passed on Linux both times: 151 passed for `c670e9b` on the pull request, and 151 passed for `246d2da` on `main`. That settles the batch 2 item still open: the `flock` path and the rest of the spending tests now run on Linux. Paid execution is still off on `main`.
+
+**README.** The owner approved the detailed draft for publication. It moves from the ignored `work/` folder to `README.md` in a pull request of its own. It keeps the technical depth and separates four things: what is implemented and tested, what was only demonstrated, the preliminary findings, and the plans. Its status reflects this entry. Before the move, I checked it for publication: no secrets (Skerry's tokens are the public, synthetic ones from `docs/authentication.md`), no personal or employer details, no local paths, and no material from the private references. All 32 links resolve from the repository root. The repository stays private until the owner decides otherwise.
+
+**Full suite on `main` (`246d2da`), before the README change:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1079 passed and 1 skipped (the link test), in 5 min 25 s.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner reviews the PR #14 review fixes, commits and pushes them. The new spending tests then run on Linux. The owner merges.
+1. The owner reviews and merges the README pull request.
 2. After the merge, the owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console. Then cases 005–008.
 3. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
 
