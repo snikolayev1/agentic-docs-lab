@@ -8,10 +8,11 @@ It is an independent personal project, built around a fictional cloud security p
 
 A working prototype, with a measurement framework around it.
 
-- **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current version has not yet made a real call.
-- **Built and tested offline, never run against the real API:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on the four development cases.
+- **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current agent has not yet made a real call.
+- **Built and tested offline:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on the four development cases.
+- **One real request through the current code:** on 2026-12-19 the one-shot baseline ran once on case-001, through the evaluation harness and the spending gate. The API accepted its structured-output schema, the report passed the report rules, and the estimated cost was $0.12. It is an acceptance check, not a result: it has not been scored.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
-- **Not yet:** evaluation results. Paid execution has been on since 2026-12-19, under the spending limits below, and the first paid check has not run yet. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
+- **Not yet:** evaluation results. Paid execution has been on since 2026-12-19, under the spending limits below. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
 
 ## Contents
 
@@ -447,7 +448,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 - **The freeze check is only partial.** It confirms that the freeze tag is in the history of the commit being run, but not that nothing frozen changed after the tag.
 - **Holdout answer keys are protected by procedure.** They stay outside the repository until the holdout evaluation is complete, and Git ignores them so that one is not committed by accident. The harness does not yet refuse a holdout run while a key is present.
 - **The spending ledger covers one clone,** and limits the estimate, not the bill. A ledger cut short exactly at an entry boundary still reads as whole, and only an exported copy shows the difference. Ambiguous reconciles can count a run twice, never zero times. Durability through a power cut is untested.
-- **Nothing since Phase 3 has been checked against the real API.** The spending gate, the current agent and the one-shot baseline, including its structured-output schema, are tested only with stand-ins. The first paid run will be the first real check.
+- **Little has run against the real API since Phase 3.** One request: the one-shot baseline's acceptance check on case-001, through the harness and the spending gate. The current agent, the gate's recovery paths and the harness at the scale of an evaluation are tested only with stand-ins.
 - **The full suite has run only on Windows.** On Linux, only the spending tests have run, in CI. Nothing has run in a container yet.
 
 ## Roadmap
