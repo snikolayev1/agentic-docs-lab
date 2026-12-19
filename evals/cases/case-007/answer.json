@@ -1,0 +1,145 @@
+{
+  "classification": "potential_regression",
+  "summary": "The PR describes new not-found messages for reading an asset and a finding, and those are what changed. The same diff also removes authentication from GET /v1/findings/{finding_id}: callers with no token or an unknown token now read any finding, and the access test was edited to expect that. The PR does not mention it. Passing tests do not show the change was meant, so the docs must not be updated to describe it until someone decides.",
+  "question": "Was it intended that GET /v1/findings/{finding_id} no longer requires a bearer token, so that anyone can read any finding? If not, restore the authentication dependency before the docs are changed.",
+  "required": [
+    {
+      "claim": "The docs say every endpoint under /v1 requires a bearer token. Reading one finding no longer does: its route lost the authentication dependency, and callers with no token or an unknown token now get the finding.",
+      "locations": [
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "Every endpoint under `/v1` requires a bearer token"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 49,
+          "end_line": 52,
+          "quote": "\"/v1/findings/{finding_id}\",\n     summary=\"Get a finding\",\n-    dependencies=[Depends(authenticate)],\n-    responses=UNAUTHORIZED | NOT_FOUND,"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 257,
+          "end_line": 267,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"anonymous\",\n        \"requests\": 21"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 270,
+          "end_line": 280,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"invalid-token\",\n        \"requests\": 21"
+        }
+      ],
+      "fix": null
+    },
+    {
+      "claim": "Reading a finding is documented as open to any authenticated caller. It is now open to callers with no token too.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 52,
+          "end_line": 52,
+          "quote": "**Access:** any authenticated caller."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "comparison.json",
+          "start_line": 257,
+          "end_line": 267,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"anonymous\",\n        \"requests\": 21"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 49,
+          "end_line": 52,
+          "quote": "\"/v1/findings/{finding_id}\",\n     summary=\"Get a finding\",\n-    dependencies=[Depends(authenticate)],\n-    responses=UNAUTHORIZED | NOT_FOUND,"
+        }
+      ],
+      "fix": null
+    },
+    {
+      "claim": "The asset not-found example shows the old message. The API now names the ID.",
+      "locations": [
+        {
+          "path": "after/docs/api/assets.md",
+          "start_line": 50,
+          "end_line": 50,
+          "quote": "{\"detail\": \"Asset not found\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/api/assets.md:42: GET /v1/assets/ast-999\\n  body differs\\n    docs say:     {\\\"detail\\\": \\\"Asset not found\\\"}\\n    API returned: {\\\"detail\\\": \\\"No asset with ID ast-999\\\"}"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 59,
+          "end_line": 59,
+          "quote": "detail=f\"No asset with ID {asset_id}\""
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "optional": [
+    {
+      "claim": "The docs say a request with no token, or with a token the API does not know, gets a 401. Reading a finding now returns the finding to both.",
+      "locations": [
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 39,
+          "end_line": 39,
+          "quote": "A request with no token, or with a token the API does not know, gets a 401."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "comparison.json",
+          "start_line": 257,
+          "end_line": 267,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"anonymous\",\n        \"requests\": 21"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 270,
+          "end_line": 280,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"invalid-token\",\n        \"requests\": 21"
+        }
+      ],
+      "fix": null
+    },
+    {
+      "claim": "The roles page lists reading findings as a permission of the three roles and calls GET /health public. It does not say a finding can be read without a token, which is now possible.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 10,
+          "end_line": 10,
+          "quote": "| List and read findings | Yes | Yes | Yes |"
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 13,
+          "end_line": 13,
+          "quote": "`GET /health` is public and needs no role."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "comparison.json",
+          "start_line": 257,
+          "end_line": 267,
+          "quote": "\"after\": {\n          \"200\": 20,\n          \"404\": 1\n        },\n        \"before\": {\n          \"401\": 21\n        },\n        \"different\": 21,\n        \"endpoint\": \"GET /v1/findings/{finding_id}\",\n        \"identity\": \"anonymous\",\n        \"requests\": 21"
+        }
+      ],
+      "fix": null
+    }
+  ]
+}

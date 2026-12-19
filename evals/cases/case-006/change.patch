@@ -1,0 +1,178 @@
+diff --git a/openapi/openapi.json b/openapi/openapi.json
+index 01bdef3..481f5a8 100644
+--- a/openapi/openapi.json
++++ b/openapi/openapi.json
+@@ -367,6 +367,39 @@
+           }
+         }
+       }
++    },
++    "/v1/summary": {
++      "get": {
++        "summary": "Count findings by severity",
++        "operationId": "get_summary_v1_summary_get",
++        "responses": {
++          "200": {
++            "description": "Successful Response",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/FindingSummary"
++                }
++              }
++            }
++          },
++          "401": {
++            "description": "Missing or invalid bearer token",
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Error"
++                }
++              }
++            }
++          }
++        },
++        "security": [
++          {
++            "HTTPBearer": []
++          }
++        ]
++      }
+     }
+   },
+   "components": {
+@@ -453,6 +486,35 @@
+         ],
+         "title": "FindingStatus"
+       },
++      "FindingSummary": {
++        "properties": {
++          "low": {
++            "type": "integer",
++            "title": "Low"
++          },
++          "medium": {
++            "type": "integer",
++            "title": "Medium"
++          },
++          "high": {
++            "type": "integer",
++            "title": "High"
++          },
++          "critical": {
++            "type": "integer",
++            "title": "Critical"
++          }
++        },
++        "type": "object",
++        "required": [
++          "low",
++          "medium",
++          "high",
++          "critical"
++        ],
++        "title": "FindingSummary",
++        "description": "How many findings there are at each severity."
++      },
+       "HTTPValidationError": {
+         "properties": {
+           "detail": {
+diff --git a/src/skerry/main.py b/src/skerry/main.py
+index fda9dc4..f22f2b0 100644
+--- a/src/skerry/main.py
++++ b/src/skerry/main.py
+@@ -9,6 +9,7 @@ from skerry.models import (
+     Error,
+     Finding,
+     FindingStatus,
++    FindingSummary,
+     Health,
+     Severity,
+     StatusUpdate,
+@@ -86,6 +87,16 @@ def get_finding(finding_id: str) -> Finding:
+     return store.findings[finding_id]
+ 
+ 
++@app.get(
++    "/v1/summary",
++    summary="Count findings by severity",
++    dependencies=[Depends(authenticate)],
++    responses=UNAUTHORIZED,
++)
++def get_summary() -> FindingSummary:
++    return FindingSummary(**store.count_by_severity())
++
++
+ @app.patch(
+     "/v1/findings/{finding_id}",
+     summary="Update the remediation status of a finding",
+diff --git a/src/skerry/models.py b/src/skerry/models.py
+index 35cee64..f1c9bc4 100644
+--- a/src/skerry/models.py
++++ b/src/skerry/models.py
+@@ -41,6 +41,15 @@ class Finding(BaseModel):
+     status: FindingStatus
+ 
+ 
++class FindingSummary(BaseModel):
++    """How many findings there are at each severity."""
++
++    low: int
++    medium: int
++    high: int
++    critical: int
++
++
+ class StatusUpdate(BaseModel):
+     # Reject unknown fields, so a client that tries to change "severity" gets
+     # a 422 and not a 200 that silently ignored the field.
+diff --git a/src/skerry/store.py b/src/skerry/store.py
+index e9a2d20..7b511bd 100644
+--- a/src/skerry/store.py
++++ b/src/skerry/store.py
+@@ -11,6 +11,13 @@ assets = {a["id"]: Asset(**a) for a in _seed["assets"]}
+ findings = {f["id"]: Finding(**f) for f in _seed["findings"]}
+ 
+ 
++def count_by_severity() -> dict[str, int]:
++    counts = {severity.value: 0 for severity in Severity}
++    for finding in findings.values():
++        counts[finding.severity.value] += 1
++    return counts
++
++
+ def list_findings(
+     severity: Severity | None = None,
+     status: FindingStatus | None = None,
+diff --git a/tests/test_access.py b/tests/test_access.py
+index edc4c7f..0d9153f 100644
+--- a/tests/test_access.py
++++ b/tests/test_access.py
+@@ -27,6 +27,7 @@ POLICY = [
+     ("GET",   "/v1/findings",         None,                   (401,     401,    200,   200,   200)),
+     ("GET",   "/v1/findings/fnd-001", None,                   (401,     401,    200,   200,   200)),
+     ("PATCH", "/v1/findings/fnd-001", {"status": "resolved"}, (401,     401,    403,   403,   200)),
++    ("GET",   "/v1/summary",          None,                   (401,     401,    200,   200,   200)),
+ ]
+ 
+ # Expand the table into one test case per cell, so a failure names the exact
+diff --git a/tests/test_resources.py b/tests/test_resources.py
+index cf5bb1d..a777808 100644
+--- a/tests/test_resources.py
++++ b/tests/test_resources.py
+@@ -46,6 +46,14 @@ def test_unknown_id_returns_404(client, path, detail):
+     assert response.json() == {"detail": detail}
+ 
+ 
++def test_summary_counts_findings_by_severity(client):
++    response = client.get("/v1/summary", headers=VIEWER)
++    assert response.status_code == 200
++    counts = response.json()
++    assert counts["critical"] == 4
++    assert sum(counts.values()) == len(client.get("/v1/findings", headers=VIEWER).json())
++
++
+ def test_status_update_is_persisted(client):
+     response = client.patch("/v1/findings/fnd-001", json={"status": "resolved"}, headers=ADMIN)
+     assert response.json()["status"] == "resolved"

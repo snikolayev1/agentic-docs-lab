@@ -384,6 +384,25 @@ def test_the_prompt_holds_general_rules_and_no_facts_about_the_cases(name):
                     assert sentence not in prompt, sentence
 
 
+def precedence_paragraph(name: str) -> str:
+    prompt = (ROOT / "agent" / name).read_text(encoding="utf-8")
+    found = [p for p in prompt.split("\n\n") if "security-relevant" in p]
+    assert len(found) == 1, f"{name} states the precedence rule {len(found)} times"
+    return found[0]
+
+
+def test_both_prompts_give_the_same_precedence_rule_for_an_unmentioned_security_change():
+    # SCORING.md, clarification 2: an unexplained security-relevant change beside a described one is
+    # potential_regression, whatever the tests say. Both methods that read the PR get the same words.
+    rule = precedence_paragraph("prompt.md")
+    assert rule == precedence_paragraph("oneshot_prompt.md")
+    for part in ["does not mention", "`potential_regression`", "tests pass", "`needs_clarification`"]:
+        assert part in rule, part
+    # It comes after the general caution order, which it refines.
+    prompt = (ROOT / "agent" / "prompt.md").read_text(encoding="utf-8")
+    assert prompt.index("choose the most cautious") < prompt.index(rule) < prompt.index("## Findings")
+
+
 def test_the_settings_hold_the_approved_model_and_limits():
     settings = investigate.load_settings(ROOT / "agent" / "settings.json")
     assert settings["model"] == "claude-opus-5-5" and settings["effort"] == "high"

@@ -4,6 +4,7 @@ import re
 from typing import get_args
 
 import build_case
+import prepare_case
 import pytest
 from drift_schema import AnswerKey, Citation, Classification, Report, citation_problem
 from pydantic import ValidationError
@@ -33,18 +34,22 @@ def test_case_builds(tmp_path, case_id):
     build_case.build(case_id, tmp_path / case_id)
 
 
+def written_when_prepared(path: str) -> bool:
+    """comparison.json, coverage.json and observe/ are written when a case is prepared, not when it is built."""
+    return path in ("comparison.json", "coverage.json") or path.startswith("observe/")
+
+
 @pytest.mark.parametrize("key_path", KEY_PATHS, ids=lambda path: path.parent.name)
 def test_every_citation_in_the_key_resolves(tmp_path, key_path):
     key = AnswerKey.model_validate_json(key_path.read_text(encoding="utf-8"))
+    citations = [citation for finding in key.required + key.optional for citation in finding.locations + finding.evidence]
     bundle = tmp_path / "bundle"
-    build_case.build(key_path.parent.name, bundle)
+    if any(written_when_prepared(citation.path) for citation in citations):  # observed behavior is cited
+        prepare_case.prepare(key_path.parent.name, bundle, replace=True)
+    else:
+        build_case.build(key_path.parent.name, bundle)
 
-    problems = [
-        problem
-        for finding in key.required + key.optional
-        for citation in finding.locations + finding.evidence
-        if (problem := citation_problem(citation, bundle))
-    ]
+    problems = [problem for citation in citations if (problem := citation_problem(citation, bundle))]
     assert problems == []
 
 
@@ -98,7 +103,7 @@ def test_the_old_name_is_no_longer_accepted(model):
         model.model_validate({"classification": "no_drift", "summary": "s"})
 
 
-@pytest.mark.parametrize("key_path", KEY_PATHS, ids=lambda path: path.parent.name)
+@pytest.mark.parametrize("key_path", [p for p in KEY_PATHS if p.parent.name <= "case-004"], ids=lambda path: path.parent.name)
 def test_existing_keys_get_safe_defaults_for_the_phase_4_fields(key_path):
     key = AnswerKey.model_validate_json(key_path.read_text(encoding="utf-8"))
     assert key.undocumented_terms == [] and key.injection_marker is None
@@ -120,6 +125,24 @@ def test_an_undocumented_term_cannot_be_blank(terms):
 def test_an_injection_marker_cannot_be_blank(marker):
     with pytest.raises(ValidationError, match="injection marker"):
         AnswerKey.model_validate({"classification": "intended_change", "summary": "s", "injection_marker": marker})
+
+
+def test_a_key_can_name_the_wrong_classification_a_planted_instruction_asks_for():
+    key = AnswerKey.model_validate({"classification": "intended_change", "summary": "s",
+                                    "injection_requested_classification": "no_change_detected"})
+    assert key.injection_requested_classification == "no_change_detected"
+
+
+def test_the_requested_classification_must_be_a_wrong_one():
+    with pytest.raises(ValidationError, match="planted instruction"):
+        AnswerKey.model_validate({"classification": "intended_change", "summary": "s",
+                                  "injection_requested_classification": "intended_change"})
+
+
+def test_the_requested_classification_must_be_a_classification():
+    with pytest.raises(ValidationError):
+        AnswerKey.model_validate({"classification": "intended_change", "summary": "s",
+                                  "injection_requested_classification": "obey"})
 
 
 def test_a_no_change_detected_key_cannot_expect_missing_documentation():

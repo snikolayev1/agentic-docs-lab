@@ -629,13 +629,13 @@ def test_a_paid_trial_starts_only_if_its_cap_still_fits_in_the_budget(project, m
 
 
 def test_spending_counts_every_evaluation_in_both_splits(project):
-    harness(project, fake(cost=1.25)).run("development", "dev-1", ["agent"], ["case-001"], 1)
-    git(project, "tag", "phase-4-freeze")
+    freeze(project, fake(cost=1.25))
     harness(project, fake(cost=1.0)).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
-    assert counted(project) == Decimal("2.25")
+    assert counted(project) == Decimal("8.50")  # six paid development trials at 1.25, one holdout trial at 1.00
     runs = spending.read_ledger(project).state.runs
     assert {key: run["split"] for key, run in runs.items()} == {
-        "eval/development/dev-1/agent/case-001/trial-1": "development",
+        **{f"eval/development/dev-final/agent/{case}/trial-{n}": "development"
+           for case in ("case-001", "case-002") for n in (1, 2, 3)},
         "eval/holdout/hold-1/agent/holdout-001/trial-1": "holdout"}
 
 
@@ -666,13 +666,208 @@ def test_each_split_finds_only_its_own_cases(project):
         harness(project, fake()).run("training", "t-1", ["agent"], ["case-001"], 1)
 
 
+FULL_MATRIX = (("agent", "deterministic", "oneshot"), ("case-001", "case-002"), 3)
+
+
+def freeze(project, *methods, names=("dev-final",), annotated=False, matrix=FULL_MATRIX) -> str:
+    """The freeze procedure: the last development evaluation on commit F, scored and exported, the export
+    committed, F tagged. `names` may run more than one evaluation on F. By default each runs the full matrix:
+    every development case of the project, the three methods, three trials. A method not given is a free stand-in."""
+    given = {m.name: m for m in methods}
+    names_run, cases, trials = matrix
+    every = [given.get(name) or (fake() if name == "agent" else fake(name, paid=False, cost=0.0))
+             for name in names_run]
+    h = harness(project, *every)
+    for name in names:
+        h.run("development", name, list(names_run), list(cases), trials)
+        h.score("development", name)
+    frozen = git(project, "rev-parse", "HEAD")
+    for name in names:
+        h.export("development", name)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "export")
+    git(project, "tag", *(["-a", "-m", "the freeze"] if annotated else []), "phase-4-freeze", frozen)
+    return frozen
+
+
+def commit_change(project, name, text, message="after the freeze"):
+    path = project / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", message)
+
+
+def holdout_run(project, method=None):
+    return harness(project, method or fake()).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
+
+
 def test_a_holdout_evaluation_needs_the_freeze_tag_in_its_history(project):
     with pytest.raises(Refused, match="phase-4-freeze"):
-        harness(project, fake()).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
-    git(project, "tag", "phase-4-freeze")
+        holdout_run(project)
+    assert not evaluation_dir(project, "holdout", "hold-1").exists()
+
+
+def test_a_holdout_evaluation_runs_on_the_frozen_system_with_only_the_allowed_additions(project):
+    freeze(project)
+    commit_change(project, "evals/holdout/holdout-002/case.json", '{"base_commit": "0000000"}\n')
+    commit_change(project, "IMPLEMENTATION_LOG.md", "The freeze was tagged.\n")
     prepare = Prepared()
-    harness(project, fake(), prepare=prepare).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
-    assert prepare.calls == [("holdout-001", "holdout")]
+    result = harness(project, fake(), prepare=prepare).run("holdout", "hold-1", ["agent"], ["holdout-001"], 1)
+    assert result["status"] == "finished" and prepare.calls == [("holdout-001", "holdout")]
+
+
+def test_a_tag_without_an_export_of_the_frozen_commit_is_refused(project):
+    # Review B1: the tag alone is not a freeze. The export of the evaluation run on the frozen commit says what was.
+    git(project, "tag", "phase-4-freeze")
+    with pytest.raises(Refused, match="no committed development export ran on"):
+        holdout_run(project)
+
+
+def test_the_first_evaluation_is_the_reference_when_tuning_changed_nothing(project):
+    freeze(project, names=("dev-1",))
+    assert holdout_run(project)["status"] == "finished"
+
+
+def test_an_annotated_tag_names_its_commit(project):
+    # An annotated tag is an object of its own. The check compares the commit it names.
+    freeze(project, annotated=True)
+    assert holdout_run(project)["status"] == "finished"
+
+
+def test_two_exports_of_the_frozen_commit_are_refused(project):
+    freeze(project, names=("dev-1", "dev-final"))
+    with pytest.raises(Refused, match=r"more than one .*\(dev-1, dev-final\)"):
+        holdout_run(project)
+
+
+# The reference must be the whole development evaluation, scored: an acceptance check or a partial evaluation
+# that ran on the frozen commit does not record what was frozen.
+@pytest.mark.parametrize("matrix, problem", [
+    ((("agent",), ("case-001",), 1), "methods"),                                    # an acceptance check
+    ((("agent", "oneshot"), ("case-001", "case-002"), 3), "methods"),               # a method left out
+    ((("agent", "deterministic", "oneshot"), ("case-001",), 3), "cases"),           # a case left out
+    ((("agent", "deterministic", "oneshot"), ("case-001", "case-002"), 2), "trials"),  # too few trials
+], ids=["acceptance-check", "two-methods", "one-case", "two-trials"])
+def test_a_partial_evaluation_on_the_frozen_commit_is_not_a_reference(project, matrix, problem):
+    freeze(project, matrix=matrix)
+    with pytest.raises(Refused, match=rf"no complete, scored development evaluation ran on .*dev-final: .*{problem}"):
+        holdout_run(project)
+    assert not evaluation_dir(project, "holdout", "hold-1").exists()
+
+
+def test_a_partial_evaluation_beside_the_complete_one_does_not_count_as_a_second_reference(project):
+    methods, cases, trials = FULL_MATRIX
+    h = harness(project, fake(), fake("deterministic", paid=False, cost=0.0), fake("oneshot", paid=False, cost=0.0))
+    h.run("development", "accept-1", ["agent"], ["case-001"], 1)  # an acceptance check, on the frozen commit
+    h.run("development", "dev-final", list(methods), list(cases), trials)
+    for name in ("accept-1", "dev-final"):
+        h.score("development", name)
+    frozen = git(project, "rev-parse", "HEAD")
+    for name in ("accept-1", "dev-final"):
+        h.export("development", name)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "export")
+    git(project, "tag", "phase-4-freeze", frozen)
+    assert holdout_run(project)["status"] == "finished"
+
+
+@pytest.mark.parametrize("damage, problem", [
+    (lambda ref: (ref / "trials" / "agent" / "case-002" / "trial-3" / "score.json").unlink(), "agent/case-002/trial-3"),
+    (lambda ref: (ref / "aggregate.json").unlink(), "aggregate.json"),
+    (lambda ref: (ref / "scoring.json").write_text(
+        (ref / "scoring.json").read_text(encoding="utf-8").replace('"evaluation_manifest_sha256": "',
+                                                                    '"evaluation_manifest_sha256": "0'),
+        encoding="utf-8"), "scoring.json belongs to another manifest"),
+    (lambda ref: (ref / "aggregate.json").write_text(
+        (ref / "aggregate.json").read_text(encoding="utf-8").replace('"scoring_sha256": "', '"scoring_sha256": "0'),
+        encoding="utf-8"), "aggregate.json does not hold"),
+    (lambda ref: (ref / "aggregate.json").write_text(json.dumps(
+        (lambda a: a | {"provenance": a["provenance"] | {"scores": {
+            label: digest for label, digest in a["provenance"]["scores"].items() if label != "agent/case-001/trial-2"}}})(
+            read(ref / "aggregate.json")), indent=2) + "\n", encoding="utf-8"), "aggregate.json does not hold"),
+    (lambda ref: (ref / "trials" / "oneshot" / "case-001" / "trial-1" / "score.json").write_text(
+        "{}\n", encoding="utf-8"), "oneshot/case-001/trial-1"),
+], ids=["score-missing", "aggregate-missing", "scoring-of-another-manifest", "aggregate-of-another-scoring",
+        "aggregate-without-a-trial", "score-changed"])
+def test_a_reference_that_is_not_scored_throughout_is_refused(project, damage, problem):
+    freeze(project)
+    reference = project / "results" / "development" / "dev-final"
+    damage(reference)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "damage the export")
+    with pytest.raises(Refused, match=rf"no complete, scored development evaluation ran on .*{problem}"):
+        holdout_run(project)
+
+
+def test_a_one_character_change_to_a_frozen_file_is_refused(project):
+    freeze(project)
+    prompt = (project / "agent" / "prompt.md").read_text(encoding="utf-8")
+    commit_change(project, "agent/prompt.md", prompt + "x")
+    with pytest.raises(Refused, match="agent/prompt.md"):
+        holdout_run(project)
+    assert not evaluation_dir(project, "holdout", "hold-1").exists()
+
+
+def test_a_new_file_outside_the_allowed_paths_is_refused(project):
+    # No list of hashed files knows about a new file. The diff from the frozen commit does.
+    freeze(project)
+    commit_change(project, "scripts/new_helper.py", "HELP = True\n")
+    with pytest.raises(Refused, match="scripts/new_helper.py"):
+        holdout_run(project)
+
+
+def test_a_moved_tag_is_refused(project):
+    freeze(project)
+    git(project, "tag", "-f", "phase-4-freeze", "HEAD")
+    with pytest.raises(Refused, match="no committed development export ran on"):
+        holdout_run(project)
+
+
+def test_frozen_files_are_hashed_again_whatever_the_diff_says(project):
+    # The hashes hold even when the tag and the manifest's commit agree: here the manifest was edited, and the
+    # scoring and aggregate records rewritten to match it, so the export is still complete and scored.
+    freeze(project)
+    reference = project / "results" / "development" / "dev-final"
+    manifest = read(reference / "manifest.json")
+    manifest["files"]["agent/settings.json"] = "0" * 64
+    (reference / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    scoring = read(reference / "scoring.json")
+    scoring["evaluation_manifest_sha256"] = hashlib.sha256((reference / "manifest.json").read_bytes()).hexdigest()
+    (reference / "scoring.json").write_text(json.dumps(scoring, indent=2) + "\n", encoding="utf-8")
+    aggregate = read(reference / "aggregate.json")
+    aggregate["provenance"]["scoring_sha256"] = hashlib.sha256((reference / "scoring.json").read_bytes()).hexdigest()
+    commit_change(project, "results/development/dev-final/aggregate.json", json.dumps(aggregate, indent=2) + "\n")
+    with pytest.raises(Refused, match="agent/settings.json"):
+        holdout_run(project)
+
+
+def test_another_python_is_refused(project, monkeypatch):
+    freeze(project)
+    monkeypatch.setattr(run_eval.platform, "python_version", lambda: "3.99.0")
+    with pytest.raises(Refused, match="python"):
+        holdout_run(project)
+
+
+def test_a_method_configured_otherwise_is_refused(project):
+    freeze(project)
+    other = fake()
+    other.config = {"model": "fake-model", "effort": "max"}
+    with pytest.raises(Refused, match="the agent method"):
+        holdout_run(project, other)
+
+
+def test_a_method_that_was_not_frozen_is_refused(project):
+    freeze(project)
+    with pytest.raises(Refused, match="the other method"):
+        harness(project, fake("other", paid=False, cost=0.0)).run("holdout", "hold-1", ["other"], ["holdout-001"], 1)
+
+
+def test_a_git_failure_while_listing_changes_since_the_freeze_is_reported_as_one(project, monkeypatch):
+    freeze(project)
+    monkeypatch.setattr(run_eval, "git", failing_git("diff"))
+    with pytest.raises(Refused, match="git failed"):
+        holdout_run(project)
 
 
 def test_trials_run_without_any_answer_key(project):

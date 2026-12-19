@@ -113,3 +113,36 @@ def test_change_diff_contains_only_the_real_change(tmp_path, case_id):
 def test_unknown_or_unsafe_case_ids_are_rejected(tmp_path, case_id):
     with pytest.raises(build_case.CaseError, match="no case called"):
         build_case.build(case_id, tmp_path / "out")
+
+
+# --- 4.5a: one pinned product baseline, and a time limit on test runs ------------------------------------
+
+
+def test_every_case_starts_from_the_pinned_product_commit():
+    for case_id in CASE_IDS:
+        case = json.loads((build_case.CASES_DIR / case_id / "case.json").read_text(encoding="utf-8"))
+        assert case["base_commit"] == build_case.PRODUCT_BASE, case_id
+
+
+@pytest.mark.parametrize("commit", ["f14534f", "HEAD", "a8e8c8b0000000000000000000000000000000000"],
+                         ids=["abbreviated", "symbolic", "other"])
+def test_a_case_on_any_other_base_commit_is_refused_before_anything_is_exported(tmp_path, commit, monkeypatch):
+    # Review B3: a later commit would put this project's own tooling in the bundle's scripts/ and tests/.
+    case = tmp_path / "cases" / "case-001"
+    case.mkdir(parents=True)
+    (case / "case.json").write_text(json.dumps({"base_commit": commit}), encoding="utf-8")
+    exported = []
+    monkeypatch.setattr(build_case, "export_commit", lambda *a: exported.append(a))
+    with pytest.raises(build_case.CaseError, match="pinned product commit"):
+        build_case.build("case-001", tmp_path / "out", tmp_path / "cases")
+    assert exported == [] and not (tmp_path / "out").exists()
+
+
+def test_a_test_run_that_does_not_finish_in_time_is_an_error(tmp_path, monkeypatch):
+    # Review B9: a hanging test in a case would otherwise stop the build forever.
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "test_slow.py").write_text("import time\n\n\ndef test_slow():\n    time.sleep(60)\n", encoding="utf-8")
+    monkeypatch.setattr(build_case, "COMMAND_SECONDS", 3)
+    with pytest.raises(build_case.CaseError, match="did not finish within 3 seconds"):
+        build_case.run_tests(tree, tmp_path)

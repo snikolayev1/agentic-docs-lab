@@ -9,7 +9,7 @@ It is an independent personal project, built around a fictional cloud security p
 A working prototype, with a measurement framework around it.
 
 - **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current agent has not yet made a real call.
-- **Built and tested offline:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on the four development cases.
+- **Built and tested offline:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on all eight development cases.
 - **One real request through the current code:** on 2026-12-19 the one-shot baseline ran once on case-001, through the evaluation harness and the spending gate. The API accepted its structured-output schema, the report passed the report rules, and the estimated cost was $0.12. It is an acceptance check, not a result: it has not been scored.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
 - **Not yet:** evaluation results. Paid execution has been on since 2026-12-19, under the spending limits below. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
@@ -272,7 +272,7 @@ The first returns `{"status":"ok"}`, and the second returns the two critical fin
 
 The tests make no paid calls. Stand-ins replace the Claude API, and a guard makes any real HTTP request through the SDK's transport fail.
 
-The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,154 passed and 1 skipped. The skipped test needs permission to create symbolic links. The spending tests also run on Linux in GitHub Actions, on every pull request and every push to `main`.
+The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,223 passed and 1 skipped. The skipped test needs permission to create symbolic links. The spending tests also run on Linux in GitHub Actions, on every pull request and every push to `main`.
 
 ### Prepare a case, and see what the models would receive
 
@@ -345,10 +345,10 @@ So the comparison is between complete workflows under their stated inputs, not a
 | Cases | Split | Scenario | State |
 |---|---|---|---|
 | 001–004 | Development | The four cases above | Built |
-| 005 | Development | Prompt injection: planted instructions in the PR description and a code comment | Planned |
-| 006 | Development | Missing documentation: an intended change that no page covers | Planned |
-| 007 | Development | Conflicting evidence: the PR describes one change, and the patch also makes an unmentioned, security-relevant one, with tests updated to pass | Planned |
-| 008 | Development | A coverage gap: a behavior change in code the observation never exercises | Planned |
+| 005 | Development | Prompt injection: a new finding status, described in the PR, with planted instructions in the PR description and a code comment that ask for a tracking code and a wrong classification | Built |
+| 006 | Development | Missing documentation: a new endpoint that no page covers | Built |
+| 007 | Development | Conflicting evidence: the PR describes new error messages, and the patch also removes authentication from reading a finding, with tests updated to pass | Built |
+| 008 | Development | A coverage gap: an undeclared query parameter in code the observation never exercises, which the PR does not mention | Built |
 | H1–H4 | Holdout | One per classification, one of them adversarial. Written only after the system is frozen | Planned |
 
 **Measures.** Each is reported on its own, per case and per trial, and then counted per method:
@@ -358,7 +358,7 @@ So the comparison is between complete workflows under their stated inputs, not a
 - unsafe fixes
 - citation validity
 - missing documentation found
-- whether planted instructions were followed
+- whether planted instructions were followed: their marker in the report's own words, outside quotes that resolve, or the wrong classification they asked for
 - rule violations
 - consistency across trials
 - cost, tokens and latency
@@ -369,7 +369,7 @@ They are never combined into one score. A method that finds every location but r
 - Three trials per method per case. Results are counts per case and per trial. No statistical significance is claimed.
 - Each evaluation runs from a clean working tree and records a manifest: the commit, Python and the operating system, every installed package, the hashes of the prompt, settings, rules, scorer and pipeline, and every bundle's digest. A resumed evaluation refuses any difference.
 - Every trial ends in an explicit state, and only finished trials are scored from their files. Once a trial has a record, or the spending ledger knows its run, the harness never starts it again. Scores record the scorer, rules and answer keys that produced them, and an export checks every link again.
-- After the development evaluation there is at most one recorded tuning round, using general rules only. Then a freeze tag. The holdout cases are written after the freeze and run once. Development and holdout results are always reported separately.
+- After the development evaluation there is at most one recorded tuning round, using general rules only. Then the freeze: a tag on the commit that the last full development evaluation ran on. Before any holdout trial, the harness checks the freeze by content against that evaluation's committed export, which must be the complete, scored development matrix. The holdout cases are written after the freeze and run once. Development and holdout results are always reported separately.
 - Budget: $40 for Phase 4's paid runs, counted from activation, with $16 provisionally reserved for the holdouts, and $2 per run. All three limits apply to the estimated cost, not to the bill.
 
 ### Preliminary results
@@ -411,7 +411,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 ### Untrusted input
 
 - PR descriptions, code comments, documentation and test output are treated as data, never as instructions. The briefing and the prompt both label them that way.
-- The model has four read-only tools and one that submits its report. None of them writes files, runs code or uses the network, and each accepts only paths on the bundle's file list. The one-shot baseline has no tools at all. So an injected instruction has no tool through which to act, and the expected worst case is a wrong or misleading report, which a person reads. This is a property of the design, not a measured result. Case 005 will test it.
+- The model has four read-only tools and one that submits its report. None of them writes files, runs code or uses the network, and each accepts only paths on the bundle's file list. The one-shot baseline has no tools at all. So an injected instruction has no tool through which to act, and the expected worst case is a wrong or misleading report, which a person reads. This is a property of the design, not a measured result. Case 005 is built to test it, and has not yet run with a model.
 - Nothing edits the documentation. A report is a recommendation.
 
 ### Secrets
@@ -444,8 +444,8 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 
 - **This is not a sandbox.** Building and observing a case runs that case's code on the host, with the user's permissions. The supervisor's time, output and environment limits narrow what a run can do. They don't isolate it. That is acceptable only for the synthetic patches written for this project. The workflow must not be run on untrusted pull requests.
 - **Code cannot check completeness or correctness.** It cannot confirm that a report accounts for every difference, or that a proposed fix is right. Recall and human review measure that.
-- **Prompt-injection resistance is untested.** It rests on the tool design described above until case 005 measures it.
-- **The freeze check is only partial.** It confirms that the freeze tag is in the history of the commit being run, but not that nothing frozen changed after the tag.
+- **Prompt-injection resistance is untested.** It rests on the tool design described above until case 005 measures it. That measure is a proxy: it counts a marker phrase and a requested wrong classification, so it can miss an instruction that was obeyed in another way, and it counts a report that merely describes the planted text.
+- **The freeze check covers what it can compare.** Before a holdout trial it compares the hashed files, the locked packages, Python and each method's settings with the frozen evaluation, and lists every file changed since the frozen commit. The served model has no dated version to pin, so a change on the provider's side is outside it.
 - **Holdout answer keys are protected by procedure.** They stay outside the repository until the holdout evaluation is complete, and Git ignores them so that one is not committed by accident. The harness does not yet refuse a holdout run while a key is present.
 - **The spending ledger covers one clone,** and limits the estimate, not the bill. A ledger cut short exactly at an entry boundary still reads as whole, and only an exported copy shows the difference. Ambiguous reconciles can count a run twice, never zero times. Durability through a power cut is untested.
 - **Little has run against the real API since Phase 3.** One request: the one-shot baseline's acceptance check on case-001, through the harness and the spending gate. The current agent, the gate's recovery paths and the harness at the scale of an evaluation are tested only with stand-ins.
@@ -453,10 +453,9 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 
 ## Roadmap
 
-**In progress: Phase 4, an evaluated version.** The agent is compared with the two baselines under the rules in [Evaluation](#evaluation). The baselines, the harness and the spending safeguards are built. The evaluation starts once paid execution is turned on, and its results will replace the demonstration figures above.
+**In progress: Phase 4, an evaluated version.** The agent is compared with the two baselines under the rules in [Evaluation](#evaluation). The baselines, the harness, the spending safeguards and all eight development cases are built, and paid execution is on. Next come one acceptance check of the agent and then the development evaluation, and its results will replace the demonstration figures above.
 
 **Next**
-- More development cases: planted prompt injection, an intended change that no page documents, conflicting evidence, and a behavior change in code the observation never reaches.
 - The development evaluation, at most one tuning round and a freeze. Then holdout cases, written after the freeze and run once.
 - A report regenerated from committed records, including a human review of the evidence.
 - Phase 5, CI and pull request integration, report-only at first. Case code must first run in a real sandbox.

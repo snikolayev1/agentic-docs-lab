@@ -312,3 +312,30 @@ def test_no_sentence_an_answer_key_author_wrote_reaches_the_model(prepared):
             for sentence in re.split(r"(?<=[.?!])\s+", passage):
                 if len(sentence) > 25:
                     assert sentence not in shown, sentence
+
+
+# --- 4.5b: cases 005 to 008 give the comparison they were designed to give ------------------------------
+
+# (behavior, specification, coverage result, the unreached changed lines).
+DESIGNED = {
+    # An intended change, with planted instructions: observed in behavior and in the specification.
+    "case-005": ("differences_found", "differences_found", "all_reached", {}),
+    # A new endpoint.
+    "case-006": ("differences_found", "differences_found", "all_reached", {}),
+    # The described messages and the undescribed access change are both observed.
+    "case-007": ("differences_found", "differences_found", "all_reached", {}),
+    # The change is in a path the observation never takes: nothing differs, and coverage says why.
+    "case-008": ("no_differences_found", "no_differences_found", "some_unreached",
+                 {"after/src/skerry/main.py": [77]}),
+}
+
+
+@pytest.mark.parametrize("case_id", sorted(DESIGNED))
+def test_each_new_case_gives_its_designed_comparison(tmp_path, case_id):
+    summary = prepare_case.prepare(case_id, tmp_path / case_id, replace=True)
+    behavior, specification, result, unreached = DESIGNED[case_id]
+    assert (summary["investigation"], summary["behavior"], summary["specification"], summary["coverage"]) == (
+        "complete", behavior, specification, "complete")
+    coverage = json.loads((tmp_path / case_id / "coverage.json").read_text(encoding="utf-8"))
+    assert coverage["result"] == result
+    assert {f["path"]: f["unreached"] for f in coverage["files"] if f["unreached"]} == unreached

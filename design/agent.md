@@ -202,7 +202,7 @@ Not built: trimming or summarizing old turns. At Skerry's size a run should stay
 
 - **Reach.** At start the loop lists the regular files in the bundle. A tool accepts a path only if it is on that list. Nothing outside the bundle can be read, however the path is written.
 - **Answer keys.** `evals/` is never in a bundle. The loop also refuses a bundle that contains `answer.json`, `case.json`, `SCORING.md` or an `evals` folder.
-  - Limitation: a future case with a later base commit would carry this tooling's own scripts and tests in `before/` and `after/`. The bundle allowlist needs tightening before such a case is added.
+  - A case with a later base commit would carry this tooling's own scripts and tests in `before/` and `after/`. Since Milestone 4.5a, `build_case.py` refuses any base commit but the pinned product commit (`f14534f`), where `scripts/` and `tests/` hold only the product's own checks. Changing the pin is a logged decision, and needs the allowlist tightened first.
 - **Credentials.** The agent is never given the pipeline's credentials file. The API key is read from `.env` by `scripts/spending.py`, the only code that reads it, and handed only to the SDK client it builds. It is in no message, and every output is searched for it before it is written. Skerry's own synthetic tokens are in its docs and source, so the model sees those, as already recorded.
 - **Untrusted text.** PR text, comments, docs and test output are data. The prompt says so, and tool results are labelled. Whatever a file says, the model has five tools, and none of them writes, runs code or uses the network. The worst an injected instruction can do is produce a wrong report.
 - **Report only.** Nothing edits docs. A human reads the report.

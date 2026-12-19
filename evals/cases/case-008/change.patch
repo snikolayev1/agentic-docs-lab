@@ -1,0 +1,29 @@
+diff --git a/src/skerry/main.py b/src/skerry/main.py
+index fda9dc4..f3066fe 100644
+--- a/src/skerry/main.py
++++ b/src/skerry/main.py
+@@ -1,6 +1,6 @@
+ from typing import Any
+ 
+-from fastapi import Depends, FastAPI, HTTPException
++from fastapi import Depends, FastAPI, HTTPException, Request
+ 
+ from skerry import store
+ from skerry.auth import Role, authenticate, require_roles
+@@ -67,11 +67,15 @@ def get_asset(asset_id: str) -> Asset:
+     responses=UNAUTHORIZED,
+ )
+ def list_findings(
++    request: Request,
+     severity: Severity | None = None,
+     status: FindingStatus | None = None,
+     asset_id: str | None = None,
+ ) -> list[Finding]:
+-    return store.list_findings(severity, status, asset_id)
++    results = store.list_findings(severity, status, asset_id)
++    if request.query_params.get("order") == "severity":
++        results.sort(key=lambda finding: list(Severity).index(finding.severity), reverse=True)
++    return results
+ 
+ 
+ @app.get(
