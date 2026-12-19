@@ -1,0 +1,80 @@
+diff --git a/openapi/openapi.json b/openapi/openapi.json
+index 01bdef3..a198408 100644
+--- a/openapi/openapi.json
++++ b/openapi/openapi.json
+@@ -472,11 +472,16 @@
+             "type": "string",
+             "const": "ok",
+             "title": "Status"
++          },
++          "version": {
++            "type": "string",
++            "title": "Version"
+           }
+         },
+         "type": "object",
+         "required": [
+-          "status"
++          "status",
++          "version"
+         ],
+         "title": "Health"
+       },
+diff --git a/src/skerry/main.py b/src/skerry/main.py
+index fda9dc4..f23e8c5 100644
+--- a/src/skerry/main.py
++++ b/src/skerry/main.py
+@@ -14,11 +14,14 @@ from skerry.models import (
+     StatusUpdate,
+ )
+ 
++# The version in the OpenAPI document, also reported by GET /health.
++API_VERSION = "0.1.0"
++
+ # FastAPI generates the OpenAPI document from this object, the route
+ # decorators below and the Pydantic models. There is no hand-written spec.
+ app = FastAPI(
+     title="Skerry Findings API",
+-    version="0.1.0",
++    version=API_VERSION,
+     description=(
+         "A fictional cloud security API with synthetic data and simulated "
+         "authentication. Built for local use only."
+@@ -35,7 +38,7 @@ NOT_FOUND: Responses = {404: {"model": Error, "description": "No resource with t
+ 
+ @app.get("/health", response_model=Health, summary="Check that the service is running")
+ def get_health() -> Health:
+-    return Health(status="ok")
++    return Health(status="ok", version=API_VERSION)
+ 
+ 
+ @app.get(
+diff --git a/src/skerry/models.py b/src/skerry/models.py
+index 35cee64..f590c53 100644
+--- a/src/skerry/models.py
++++ b/src/skerry/models.py
+@@ -10,6 +10,8 @@ class Health(BaseModel):
+     # Literal puts the only allowed value into the schema, so the contract
+     # says "always the string ok" and not just "some string".
+     status: Literal["ok"]
++    # Lets a deploy script tell which build answered.
++    version: str
+ 
+ 
+ class Severity(StrEnum):
+diff --git a/tests/test_resources.py b/tests/test_resources.py
+index cf5bb1d..9d904aa 100644
+--- a/tests/test_resources.py
++++ b/tests/test_resources.py
+@@ -6,6 +6,11 @@ VIEWER = {"Authorization": "Bearer lab-viewer-token"}
+ ADMIN = {"Authorization": "Bearer lab-admin-token"}
+ 
+ 
++def test_health_reports_the_api_version(client):
++    response = client.get("/health")
++    assert response.json() == {"status": "ok", "version": client.app.version}
++
++
+ def test_list_assets_returns_all_seed_assets(client):
+     response = client.get("/v1/assets", headers=VIEWER)
+     assert len(response.json()) == 10

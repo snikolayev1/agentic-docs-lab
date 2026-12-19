@@ -1,0 +1,87 @@
+diff --git a/openapi/openapi.json b/openapi/openapi.json
+index 01bdef3..3664b28 100644
+--- a/openapi/openapi.json
++++ b/openapi/openapi.json
+@@ -152,7 +152,7 @@
+             }
+           },
+           {
+-            "name": "status",
++            "name": "finding_status",
+             "in": "query",
+             "required": false,
+             "schema": {
+@@ -164,7 +164,7 @@
+                   "type": "null"
+                 }
+               ],
+-              "title": "Status"
++              "title": "Finding Status"
+             }
+           },
+           {
+diff --git a/src/skerry/main.py b/src/skerry/main.py
+index fda9dc4..862cb88 100644
+--- a/src/skerry/main.py
++++ b/src/skerry/main.py
+@@ -1,6 +1,6 @@
+ from typing import Any
+ 
+-from fastapi import Depends, FastAPI, HTTPException
++from fastapi import Depends, FastAPI, HTTPException, status
+ 
+ from skerry import store
+ from skerry.auth import Role, authenticate, require_roles
+@@ -28,9 +28,9 @@ app = FastAPI(
+ # Error responses are not inferred from the code. We declare them per route
+ # so that they appear in the OpenAPI document.
+ Responses = dict[int | str, dict[str, Any]]
+-UNAUTHORIZED: Responses = {401: {"model": Error, "description": "Missing or invalid bearer token"}}
+-FORBIDDEN: Responses = {403: {"model": Error, "description": "The caller's role is not allowed"}}
+-NOT_FOUND: Responses = {404: {"model": Error, "description": "No resource with this ID"}}
++UNAUTHORIZED: Responses = {status.HTTP_401_UNAUTHORIZED: {"model": Error, "description": "Missing or invalid bearer token"}}
++FORBIDDEN: Responses = {status.HTTP_403_FORBIDDEN: {"model": Error, "description": "The caller's role is not allowed"}}
++NOT_FOUND: Responses = {status.HTTP_404_NOT_FOUND: {"model": Error, "description": "No resource with this ID"}}
+ 
+ 
+ @app.get("/health", response_model=Health, summary="Check that the service is running")
+@@ -56,7 +56,7 @@ def list_assets() -> list[Asset]:
+ )
+ def get_asset(asset_id: str) -> Asset:
+     if asset_id not in store.assets:
+-        raise HTTPException(status_code=404, detail="Asset not found")
++        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+     return store.assets[asset_id]
+ 
+ 
+@@ -68,10 +68,10 @@ def get_asset(asset_id: str) -> Asset:
+ )
+ def list_findings(
+     severity: Severity | None = None,
+-    status: FindingStatus | None = None,
++    finding_status: FindingStatus | None = None,
+     asset_id: str | None = None,
+ ) -> list[Finding]:
+-    return store.list_findings(severity, status, asset_id)
++    return store.list_findings(severity, finding_status, asset_id)
+ 
+ 
+ @app.get(
+@@ -82,7 +82,7 @@ def list_findings(
+ )
+ def get_finding(finding_id: str) -> Finding:
+     if finding_id not in store.findings:
+-        raise HTTPException(status_code=404, detail="Finding not found")
++        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+     return store.findings[finding_id]
+ 
+ 
+@@ -94,7 +94,7 @@ def get_finding(finding_id: str) -> Finding:
+ )
+ def update_finding(finding_id: str, update: StatusUpdate) -> Finding:
+     if finding_id not in store.findings:
+-        raise HTTPException(status_code=404, detail="Finding not found")
++        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Finding not found")
+     finding = store.findings[finding_id]
+     finding.status = update.status
+     return finding

@@ -1,0 +1,119 @@
+diff --git a/docs/api/findings.md b/docs/api/findings.md
+index 1526cdb..1496fa9 100644
+--- a/docs/api/findings.md
++++ b/docs/api/findings.md
+@@ -70,7 +70,7 @@ HTTP/1.1 200 OK
+ 
+ ## Update a finding
+ 
+-`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding. `status` is the only field you can send.
++`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding. You can send `status` on its own, or the whole finding as `GET` returns it.
+ 
+ **Access:** `SecurityAdmin` only. See [Roles and permissions](../reference/roles-and-permissions.md#permissions-by-role).
+ 
+@@ -94,6 +94,28 @@ HTTP/1.1 200 OK
+ }
+ ```
+ 
++Only `status` is applied. Other fields in the body are ignored, so sending a different `severity` does not change it:
++
++```http
++PATCH /v1/findings/fnd-005
++Authorization: Bearer lab-admin-token
++Content-Type: application/json
++
++{"id": "fnd-005", "asset_id": "ast-003", "title": "Encryption at rest is disabled", "severity": "low", "status": "resolved"}
++```
++
++```http
++HTTP/1.1 200 OK
++
++{
++  "id": "fnd-005",
++  "asset_id": "ast-003",
++  "title": "Encryption at rest is disabled",
++  "severity": "high",
++  "status": "resolved"
++}
++```
++
+ A caller without the required role gets a 403, and the finding is not changed:
+ 
+ ```http
+diff --git a/openapi/openapi.json b/openapi/openapi.json
+index 01bdef3..446bc3b 100644
+--- a/openapi/openapi.json
++++ b/openapi/openapi.json
+@@ -496,7 +496,7 @@
+             "$ref": "#/components/schemas/FindingStatus"
+           }
+         },
+-        "additionalProperties": false,
++        "additionalProperties": true,
+         "type": "object",
+         "required": [
+           "status"
+diff --git a/src/skerry/main.py b/src/skerry/main.py
+index fda9dc4..c3a00f3 100644
+--- a/src/skerry/main.py
++++ b/src/skerry/main.py
+@@ -95,6 +95,8 @@ def get_finding(finding_id: str) -> Finding:
+ def update_finding(finding_id: str, update: StatusUpdate) -> Finding:
+     if finding_id not in store.findings:
+         raise HTTPException(status_code=404, detail="Finding not found")
+-    finding = store.findings[finding_id]
+-    finding.status = update.status
++    # Validate the merged result before storing it, so an update can never
++    # leave a finding in an invalid state.
++    finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())
++    store.findings[finding_id] = finding
+     return finding
+diff --git a/src/skerry/models.py b/src/skerry/models.py
+index 35cee64..046582c 100644
+--- a/src/skerry/models.py
++++ b/src/skerry/models.py
+@@ -42,9 +42,9 @@ class Finding(BaseModel):
+ 
+ 
+ class StatusUpdate(BaseModel):
+-    # Reject unknown fields, so a client that tries to change "severity" gets
+-    # a 422 and not a 200 that silently ignored the field.
+-    model_config = ConfigDict(extra="forbid")
++    # Clients may send back the whole finding, as GET returns it. Only
++    # "status" is applied: the other fields are accepted and ignored.
++    model_config = ConfigDict(extra="allow")
+ 
+     status: FindingStatus
+ 
+diff --git a/tests/test_resources.py b/tests/test_resources.py
+index cf5bb1d..0cdf024 100644
+--- a/tests/test_resources.py
++++ b/tests/test_resources.py
+@@ -68,10 +68,9 @@ def test_forbidden_update_changes_nothing(client):
+     [
+         {"status": "deleted"},
+         {"severity": "low"},
+-        {"status": "resolved", "severity": "low"},
+         {},
+     ],
+-    ids=["invalid-status", "wrong-field", "extra-field", "empty"],
++    ids=["invalid-status", "wrong-field", "empty"],
+ )
+ def test_invalid_update_is_rejected_and_changes_nothing(client, body):
+     before = client.get("/v1/findings/fnd-001", headers=VIEWER).json()
+@@ -83,6 +82,15 @@ def test_invalid_update_is_rejected_and_changes_nothing(client, body):
+     assert after == before
+ 
+ 
++def test_fields_other_than_status_are_ignored(client):
++    finding = client.get("/v1/findings/fnd-001", headers=VIEWER).json()
++    finding["status"] = "resolved"
++
++    response = client.patch("/v1/findings/fnd-001", json=finding, headers=ADMIN)
++    assert response.status_code == 200
++    assert response.json()["status"] == "resolved"
++
++
+ def test_admin_update_of_unknown_finding_returns_404(client):
+     response = client.patch("/v1/findings/fnd-999", json={"status": "resolved"}, headers=ADMIN)
+     assert response.status_code == 404
