@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`); its real-call check waits for the first paid run. Paid execution turned on by the owner's activation PR (2026-12-19) |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`). Paid execution turned on in PR #18 (`a8e8c8b`). 4.4's acceptance check ran on 2026-12-19 and passed. The Console's cumulative $0.79 agrees with the combined estimate of $0.794616 for Phase 3 and the check. The workspace's own charge is not confirmed yet |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`), refined for GitHub readers in the 4.4 PR. Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
@@ -1572,13 +1572,33 @@ The owner merged 4.4 as PR #17 (`986e39f`) and did the steps that need no code, 
 
 **Not done.** No paid call has been made. The first is the 4.4 acceptance check, one one-shot run on case-001. 4.5 waits until its response has been reviewed.
 
+### 2026-12-19, the 4.4 acceptance check
+
+The owner merged the activation as PR #18 (`a8e8c8b`) and ran the first paid request: `run_eval.py run --split development --evaluation acceptance-oneshot --methods oneshot --cases case-001 --trials 1`. I reviewed every file it wrote, read-only. No other paid call was made, no holdout was opened, and the report was not scored: scoring belongs to 4.5.
+
+**What the files show**
+- **The run.** It ran from a clean tree at `a8e8c8b`, in 26 s. Trial status `finished`, run status `report_accepted`, one request sent and answered, served by `claude-opus-5-5`, stop reason `end_turn`.
+- **What was sent.** `request.json` holds exactly the five allowed keys, `max_tokens` 16,000 and effort `high`. The message equals `context.md`, which is identical to the context rebuilt from the bundle now. The system text equals `agent/oneshot_prompt.md` at `a8e8c8b`, and the schema equals `REPORT_SCHEMA`. The output hashes in `trial.json` match the files. No `sk-ant` string and no home path appears in any trial file.
+- **Cost.** 15,488 input tokens × $4 per million = $0.061952, and 2,712 output tokens × $20 per million = $0.054240. That totals $0.116192, which `run.json`, the trial record and the ledger all hold. Ledger entries 3 (reserve) and 4 (settle) are the run, and `status` shows 4 entries, $0.116192 counted, no open runs and no flags. The prediction allowed up to $0.525815, with an input bound of 41,163 tokens. The bound counts bytes, so it was about 2.7 times the real input: conservative, as designed.
+- **The gate's check after the answer.** It passed. The usage fields of this first real response were within what the price table covers, which settles the risk noted at the 4.4 review.
+- **The report.** It is `intended_change` with three confirmed findings: five locations across `findings.md` (2), `roles-and-permissions.md` (1) and `quickstart.md` (2). It also lists two undocumented side effects (the 404 → 403 and 422 → 403 groups) and a `not_examined` list that names the one-shot's own limits. `check_report` accepts it, and all 14 citations resolve.
+- **The proposed fixes, checked by hand against the bundle.** The findings fix scopes the 403 to Viewer, and so avoids the over-broad "Other callers get a 403" of the Phase 3 agent run. The quickstart fix names `lab-reader-token`, which is the SecurityReader token in `authentication.md`. The link anchor `#permissions-by-role` exists and copies a link already in `findings.md`. This is one hand check, not a measurement: fix accuracy is rated in 4.7.
+
+**Limitations, recorded and not tuned**
+- **The summary miscounts.** It says "Four docs still describe the old access", then names three documents. The findings hold five locations, and only the four statements it lists (findings.md twice, the table, the quickstart) make four. The summary is free text. No report rule checks a count or claim in it, and scoring measures the classification and the findings' locations, not the summary. A reader could be misled by the number, so it belongs with the free-text limits in 4.7's evidence review.
+- **Weak evidence kinds.** Findings 1 and 2 rest on source lines and on the patch's own changed test expectations (`change.diff` lines 75–76), not on observed behavior, which the one-shot cannot see. Only finding 3 rests on an executed test result. The report rules accept any of these as product evidence (the deferred evidence-kinds item, C2). A change that updates its tests to pass would make that kind of evidence circular.
+- **One run, one case, the case the system was developed on.** It shows the path works and the schema is accepted. It is not an accuracy result, and it costs nothing in accuracy terms if it later scores badly.
+
+**The Console comparison.** On 2026-12-19 the owner read a cumulative expenditure of $0.79 in the Console. That agrees, to the cent, with the combined estimate for every paid request this project has made: $0.678424 for the four Phase 3 demo runs plus $0.116192 for this check, $0.794616 in all. The figure is cumulative and was not read for the agentic-docs-lab workspace alone, so it does not isolate this run. It confirms the total is consistent. It does not reconcile this run's estimate with its own bill. The workspace's charge for this run is still to be confirmed, and will be recorded here. A gap would be reviewed before another paid round is authorized.
+
+**Milestone 4.4's criteria.** Fake-client tests pass, the prompt test covers the prompt, the context is recorded, and one real call has been inspected. All four are met. The cost check agrees at the level of the cumulative total. The workspace's own charge is still to be confirmed.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner merges the activation PR, then confirms that `spending.py status` admits a run.
-2. The 4.4 acceptance check: one one-shot run on case-001 through the harness, its recorded request and answer inspected, and its estimate compared with the Console.
-3. Cases 005–008, then 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
+1. The owner merges this record, and confirms the workspace's own charge for the acceptance run.
+2. Milestone 4.5, whose plan the owner approved on 2026-12-19: the offline preparation (4.5a, 4.5b) first, then a review. No paid call without the owner's authorization. Then 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 

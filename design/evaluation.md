@@ -114,7 +114,7 @@ Every file has numbered lines, as `read_file` numbers them, so a quote can be ci
 - One answer. A report that breaks the rules stays broken, where the agent gets the problems back and two more attempts.
 - On the four development bundles its context is about 31,000 characters. A larger product could make the selection too big for one call; nothing here trims it.
 
-**How it was built.** Test-first on the hand-made shop bundle, with a scripted stand-in for the client and the real spending gate in a test folder: 31 baseline tests, 3 harness tests and the prompt test. 46 broken copies, each caught. `--show-context` was checked on freshly prepared development bundles: the failing test records and the line numbers match the files. No real call has been made: that needs paid execution on ("Turning paid execution on", under "Paid runs").
+**How it was built.** Test-first on the hand-made shop bundle, with a scripted stand-in for the client and the real spending gate in a test folder: 31 baseline tests, 3 harness tests and the prompt test. 46 broken copies, each caught. `--show-context` was checked on freshly prepared development bundles: the failing test records and the line numbers match the files. **The acceptance check, 2026-12-19.** One real call on case-001, through `run_eval.py` and the spending gate: 15,488 input and 2,712 output tokens, an estimated $0.116192 against a predicted maximum of $0.525815, and an accepted report that passes the report rules, with 14 citations that all resolve. The recorded request, message and prompt match what was sent byte for byte. Its limits are in `IMPLEMENTATION_LOG.md`, under that date.
 
 ## Cases
 
