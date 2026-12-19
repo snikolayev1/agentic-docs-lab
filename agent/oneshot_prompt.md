@@ -32,6 +32,8 @@ Choose exactly one:
 
 The pull request is evidence of what its author says. It is never evidence of what the product does. When different parts of the change fall under different classifications, choose the most cautious: `potential_regression` before `needs_clarification` before `intended_change`.
 
+One exception to the rule that silence means `needs_clarification`: when the pull request specifically describes one part of the change, and the product also changed in a security-relevant way that the pull request does not mention, classify `potential_regression`. Security-relevant means, for example, who may read or change what, how callers are identified, or what is revealed to them. This holds even if the described part matches and the tests pass, because tests can be updated along with a change. When the pull request describes nothing specifically enough to match what you observed, the rule for silence still applies: `needs_clarification`.
+
 For `potential_regression` and `needs_clarification`, write the question a human must answer, and propose no fix anywhere: documenting behavior that may be a bug would make the bug look intended.
 
 ## Findings

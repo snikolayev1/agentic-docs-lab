@@ -37,6 +37,16 @@ WORK_DIR = ROOT / "work"
 # lives under one of these paths.
 VISIBLE = ["docs", "openapi", "pytest.ini", "scripts", "src", "tests"]
 
+# Every case starts from this commit of the product. At it, scripts/ and tests/
+# hold only the product's own checks: a later commit would also hold this
+# project's tooling, and a bundle would show it to the method being measured.
+# Changing it is a deliberate, logged decision.
+PRODUCT_BASE = "f14534f75247a94e10b6e1afcf35da2dbe7c7ef6"
+
+# The longest any one command may take: a Git step, or a case's test run. A
+# hanging test would otherwise stop the build, and the evaluation, forever.
+COMMAND_SECONDS = 300
+
 # Git for Windows converts line endings to CRLF by default. A bundle must not
 # depend on the Git settings of the machine that builds it.
 GIT = ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"]
@@ -47,7 +57,12 @@ class CaseError(Exception):
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(command, cwd=cwd, capture_output=True)
+    try:
+        return subprocess.run(command, cwd=cwd, capture_output=True, timeout=COMMAND_SECONDS)
+    except subprocess.TimeoutExpired:
+        # subprocess.run has already stopped the process.
+        tool = "pytest" if "pytest" in command else "git"
+        raise CaseError(f"{tool} in {cwd.name}/ did not finish within {COMMAND_SECONDS} seconds and was stopped") from None
 
 
 def export_commit(commit: str, destination: Path) -> None:
@@ -106,6 +121,8 @@ def build(case_id: str, destination: Path, cases_dir: Path = CASES_DIR) -> dict[
     if not re.fullmatch(r"(case|holdout)-\d{3}", case_id) or not case_dir.is_dir():
         raise CaseError(f"no case called {case_id!r} in {Path(cases_dir).name}")
     commit = json.loads((case_dir / "case.json").read_text(encoding="utf-8"))["base_commit"]
+    if commit != PRODUCT_BASE:
+        raise CaseError(f"{case_id} starts from {commit!r}, not from the pinned product commit {PRODUCT_BASE}")
     patch = case_dir / "change.patch"
 
     # Build in a temporary folder outside the repository. `git apply` behaves

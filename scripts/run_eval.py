@@ -40,8 +40,16 @@ an evaluation whose trials and ledger runs do not match, in either direction.
 
 Splits are never mixed: an evaluation has one split, its cases come from that
 split's folder (evals/cases or evals/holdout), and `score` reads only that
-folder's answer keys. `run` never reads an answer key. A holdout evaluation
-needs the tag phase-4-freeze in the commit's history.
+folder's answer keys. `run` never reads an answer key.
+
+A holdout evaluation runs only on the frozen system, checked by content
+against the one committed development export (results/development/<name>/)
+that ran on the commit the tag phase-4-freeze names and holds the complete,
+scored matrix (every development case, the three methods, three trials each;
+an acceptance check does not qualify): nothing has changed since
+that commit but holdout cases, exported results and the implementation log;
+the hashed files, the locked packages and Python equal the export's; and each
+method is configured as it was there.
 
 `score` refuses a dirty working tree, and any trial whose record, files,
 bundle or manifest do not match. It records what scored (scoring.json), scores
@@ -85,6 +93,17 @@ ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 1
 SPLITS = {"development": "evals/cases", "holdout": "evals/holdout"}
 FREEZE_TAG = "phase-4-freeze"
+# Where the committed exports of development evaluations are. The one that ran on the frozen commit records what
+# was frozen: dev-1 if the tuning round changed nothing, otherwise dev-final.
+DEVELOPMENT_EXPORTS = "results/development"
+# All that may change after the freeze: holdout cases, exported results and the log.
+AFTER_FREEZE_FOLDERS = ("evals/holdout/", "results/")
+AFTER_FREEZE_FILES = ("IMPLEMENTATION_LOG.md",)
+# The environment a holdout run must share with the frozen evaluation. Not the operating system's build, which updates itself.
+FROZEN_ENVIRONMENT = ("python", "implementation", "lockfile_sha256", "locked")
+# What the freeze reference must hold: every development case, under these methods, this many trials each.
+REFERENCE_METHODS = ("agent", "deterministic", "oneshot")
+REFERENCE_TRIALS = 3
 MICRO = Decimal("0.000001")
 PLANNED: dict[str, str] = {}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -274,6 +293,16 @@ def environment_problems(root: Path, recorded: dict) -> list[str]:
 def comparable(recorded: dict) -> dict:
     """What a resume must find unchanged: everything but the unlocked extras."""
     return {key: value for key, value in recorded.items() if key != "unlocked"}
+
+
+def changeable_after_freeze(path: str) -> bool:
+    return path in AFTER_FREEZE_FILES or path.startswith(AFTER_FREEZE_FOLDERS)
+
+
+def method_record(method: "Method") -> dict:
+    """How a method is recorded in a manifest, and compared with the frozen evaluation's at the freeze."""
+    return {"paid": method.paid, "max_cost_usd": method.max_cost_usd, "check_rules": method.check_rules,
+            "config": method.config}
 
 
 # --- Files and bundles ---
@@ -480,18 +509,101 @@ class Harness:
             if not NAME.fullmatch(case) or not (self.cases_dir(split) / case / "case.json").is_file():
                 raise Refused(f"no case {case!r} in {SPLITS[split]}, the {split} split")
 
-    def check_freeze(self) -> None:
+    def check_freeze(self, methods: list, recorded: dict) -> None:
+        """Refuse unless this is the frozen system: checked by content, against the committed development export
+        that ran on the frozen commit."""
         needs = f"a holdout evaluation needs the tag {FREEZE_TAG} in the history of the commit it runs"
-        tag = git(self.root, "rev-parse", "-q", "--verify", f"refs/tags/{FREEZE_TAG}")
+        tag = git(self.root, "rev-parse", "-q", "--verify", f"refs/tags/{FREEZE_TAG}^{{commit}}")
         if tag.returncode not in (0, 1):
             raise Refused(f"git failed (exit {tag.returncode}) while looking for the tag {FREEZE_TAG}")
         if tag.returncode == 1:
             raise Refused(needs)
-        ancestor = git(self.root, "merge-base", "--is-ancestor", FREEZE_TAG, "HEAD")
+        frozen = tag.stdout.strip()
+        ancestor = git(self.root, "merge-base", "--is-ancestor", frozen, "HEAD")
         if ancestor.returncode not in (0, 1):
             raise Refused(f"git failed (exit {ancestor.returncode}) while checking that {FREEZE_TAG} is in the history")
         if ancestor.returncode == 1:
             raise Refused(needs)
+
+        exports = sorted((self.root / DEVELOPMENT_EXPORTS).glob("*/manifest.json"))
+        matching = [path for path in exports
+                    if (read_record(path, f"manifest of {path.parent.name}").get("git") or {}).get("commit") == frozen]
+        if not matching:
+            raise Refused(f"no committed development export ran on {frozen[:12]}, the commit {FREEZE_TAG} names, so "
+                          "nothing records what was frozen. Export the evaluation run on that commit to "
+                          f"{DEVELOPMENT_EXPORTS}/ and commit it")
+        # An acceptance check or a partial evaluation on the same commit does not record what was frozen.
+        problems = {path.parent.name: self.reference_problems(path.parent) for path in matching}
+        complete = [path for path in matching if not problems[path.parent.name]]
+        if not complete:
+            raise Refused(f"no complete, scored development evaluation ran on {frozen[:12]}, the commit {FREEZE_TAG} "
+                          f"names: the reference must hold every development case under the methods "
+                          f"{', '.join(REFERENCE_METHODS)}, {REFERENCE_TRIALS} trials each, all scored. "
+                          + "; ".join(f"{name}: {problems[name][0]}" for name in sorted(problems)))
+        if len(complete) > 1:
+            raise Refused(f"more than one committed development export ran on the frozen commit ("
+                          + ", ".join(path.parent.name for path in complete) + "): exactly one may record the freeze")
+        name, reference = complete[0].parent.name, read_record(complete[0], f"manifest of {complete[0].parent.name}")
+
+        # A new file is in no list of hashed files. The diff from the frozen commit names it.
+        changed = git(self.root, "diff", "--name-only", "--no-renames", "-z", frozen, "HEAD")
+        if changed.returncode != 0:
+            raise Refused(f"git failed (exit {changed.returncode}) while listing the changes since {FREEZE_TAG}")
+        outside = [path for path in changed.stdout.split("\0") if path and not changeable_after_freeze(path)]
+        if outside:
+            raise Refused(f"files changed since {FREEZE_TAG}, where only holdout cases, results and the log may "
+                          "change: " + ", ".join(outside[:10]))
+
+        # The hashes still hold if the tag and the manifest were both moved.
+        hashes, frozen_hashes = file_hashes(self.root), reference.get("files") or {}
+        differ = sorted(file for file in set(hashes) | set(frozen_hashes) if hashes.get(file) != frozen_hashes.get(file))
+        if differ:
+            raise Refused(f"files differ from what {name} ran: " + ", ".join(differ))
+        frozen_environment = reference.get("environment") or {}
+        differ = [key for key in FROZEN_ENVIRONMENT if recorded.get(key) != frozen_environment.get(key)]
+        if differ:
+            raise Refused(f"the environment differs from {name}'s: " + ", ".join(differ))
+        frozen_methods = reference.get("methods") or {}
+        for method in methods:
+            if method.name not in frozen_methods:
+                raise Refused(f"the {method.name} method was not part of {name}")
+            if method_record(method) != frozen_methods[method.name]:
+                raise Refused(f"the {method.name} method is not configured as it was in {name}")
+
+    def reference_problems(self, export: Path) -> list[str]:
+        """Why a committed development export is not a complete, scored development evaluation, if it is not."""
+        manifest = read_record(export / "manifest.json", f"manifest of {export.name}")
+        matrix = manifest.get("matrix") or {}
+        cases = sorted(path.parent.name for path in self.cases_dir("development").glob("*/case.json"))
+        problems = []
+        if sorted(matrix.get("methods") or []) != sorted(REFERENCE_METHODS):
+            problems.append("it ran the methods " + ", ".join(matrix.get("methods") or []))
+        if sorted(matrix.get("cases") or []) != cases:
+            problems.append(f"it ran {len(matrix.get('cases') or [])} of the {len(cases)} development cases")
+        if matrix.get("trials") != REFERENCE_TRIALS:
+            problems.append(f"it ran {matrix.get('trials')} trials per method and case")
+        if problems:
+            return problems
+        for name in ("scoring.json", "aggregate.json"):
+            if not (export / name).is_file():
+                return [f"it has no {name}"]
+        scoring = read_record(export / "scoring.json", f"scoring record of {export.name}")
+        if scoring.get("evaluation_manifest_sha256") != sha256((export / "manifest.json").read_bytes()):
+            return ["its scoring.json belongs to another manifest"]
+        scoring_sha256 = sha256((export / "scoring.json").read_bytes())
+        provenance = read_record(export / "aggregate.json", f"aggregate of {export.name}").get("provenance") or {}
+        labels = sorted(f"{method}/{case}/trial-{number}" for method in matrix["methods"] for case in matrix["cases"]
+                        for number in range(1, REFERENCE_TRIALS + 1))
+        scores = provenance.get("scores") or {}
+        if provenance.get("scoring_sha256") != scoring_sha256 or sorted(scores) != labels:
+            return ["its aggregate.json does not hold the scores of every trial under its scoring.json"]
+        for label in labels:
+            score = export / "trials" / label / "score.json"
+            if not (export / "trials" / label / "trial.json").is_file() or not score.is_file():
+                return [f"the trial {label} is missing or not scored"]
+            if sha256(score.read_bytes()) != scores[label]:
+                return [f"the score of {label} is not the one its aggregate.json holds"]
+        return []
 
     def check_bundle(self, folder: Path, case: str, expected: dict | None) -> dict:
         """The bundle opens as the agent's would, and its evidence can be evaluated, by every method."""
@@ -520,8 +632,7 @@ class Harness:
         return {
             "type": "evaluation_manifest", "format": FORMAT, "created": now(),
             "git": git_info, "environment": recorded, "files": file_hashes(self.root),
-            "methods": {m.name: {"paid": m.paid, "max_cost_usd": m.max_cost_usd, "check_rules": m.check_rules,
-                                 "config": m.config} for m in methods},
+            "methods": {m.name: method_record(m) for m in methods},
             "matrix": {"split": split, "methods": [m.name for m in methods], "cases": list(cases), "trials": trials},
             "bundles": bundles,
         }
@@ -559,13 +670,13 @@ class Harness:
 
     def run_locked(self, folder: Path, split: str, evaluation: str, methods: list, cases: list[str],
                    trials: int) -> dict:
-        if split == "holdout":
-            self.check_freeze()
         git_info = clean_state(self.root, "ran")
         recorded = environment(self.root)
         problems = environment_problems(self.root, recorded)
         if problems:
             raise Refused("the installed packages differ from requirements.lock.txt: " + "; ".join(problems))
+        if split == "holdout":
+            self.check_freeze(methods, recorded)
         for method in methods:
             if method.paid:  # before anything is prepared: the ledger, its checks and the key
                 self.admitted(method, split, early=True)

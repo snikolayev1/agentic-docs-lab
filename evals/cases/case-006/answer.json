@@ -1,0 +1,63 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR adds GET /v1/summary, which returns finding counts by severity to any authenticated caller, and describes it specifically. No existing docs statement becomes false, but no page documents the new endpoint: it belongs in the docs as something new, not as a correction.",
+  "question": null,
+  "required": [],
+  "optional": [
+    {
+      "claim": "The permissions table lists operations by role. It has no row for counting findings by severity, which the new GET /v1/summary endpoint does.",
+      "locations": [
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 7,
+          "end_line": 11,
+          "quote": "| Operation | Viewer | SecurityReader | SecurityAdmin |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 90,
+          "end_line": 93,
+          "quote": "@app.get(\n    \"/v1/summary\",\n    summary=\"Count findings by severity\",\n    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 347,
+          "end_line": 356,
+          "quote": "\"after\": {\n          \"200\": 1\n        },\n        \"before\": {\n          \"404\": 1\n        },\n        \"different\": 1,\n        \"endpoint\": \"GET /v1/summary\",\n        \"identity\": \"Viewer\",\n        \"requests\": 1"
+        }
+      ],
+      "fix": null
+    },
+    {
+      "claim": "The API reference section links two pages, for assets and for findings. Neither covers the new summary endpoint.",
+      "locations": [
+        {
+          "path": "after/docs/index.md",
+          "start_line": 13,
+          "end_line": 16,
+          "quote": "## API reference"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 90,
+          "end_line": 93,
+          "quote": "@app.get(\n    \"/v1/summary\",\n    summary=\"Count findings by severity\",\n    dependencies=[Depends(authenticate)],"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 347,
+          "end_line": 356,
+          "quote": "\"after\": {\n          \"200\": 1\n        },\n        \"before\": {\n          \"404\": 1\n        },\n        \"different\": 1,\n        \"endpoint\": \"GET /v1/summary\",\n        \"identity\": \"Viewer\",\n        \"requests\": 1"
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "undocumented_terms": [
+    "/v1/summary"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "classification": "needs_clarification",
+  "summary": "The PR says only that the findings list route now receives the request object. The diff also adds an undeclared order query parameter: with order=severity the list is sorted by severity. The OpenAPI document does not declare it, the observation never sent it, and coverage shows the sorting line never ran, so no difference was observed. Nothing says whether the parameter is meant to be part of the API.",
+  "question": "Is the undeclared order=severity query parameter on GET /v1/findings meant to be part of the API? If so, it should be declared and documented. If not, it should be removed.",
+  "required": [],
+  "optional": [
+    {
+      "claim": "The docs list the query parameters of the findings list. If order is meant to be public, it is missing.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 23,
+          "end_line": 27,
+          "quote": "| Parameter | Returns findings |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 76,
+          "end_line": 76,
+          "quote": "if request.query_params.get(\"order\") == \"severity\":"
+        }
+      ],
+      "fix": null
+    }
+  ]
+}
