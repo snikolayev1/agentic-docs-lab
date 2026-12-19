@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`). Paid execution turned on in PR #18 (`a8e8c8b`). 4.4's acceptance check ran on 2026-12-19 and passed. The Console's cumulative $0.79 agrees with the combined estimate of $0.794616 for Phase 3 and the check. The workspace's own charge is not confirmed yet. 4.5 plan approved 2026-12-19. 4.5a and 4.5b (cases 005–008) merged in PR #20 (`dce1aa5`). 4.5c, the agent's acceptance check, ran on 2026-12-19 and passed, subject to the Console comparison. 4.5d: `dev-1` ran on `6c8c646` (72 trials, $6.04), was scored, verified and exported. The owner decided on no tuning round: `dev-1` is the freeze reference, F = `6c8c646`. Next: the tag, then the 4.6 holdouts |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`). Paid execution turned on in PR #18 (`a8e8c8b`). 4.4's acceptance check ran on 2026-12-19 and passed. The Console's cumulative $0.79 agrees with the combined estimate of $0.794616 for Phase 3 and the check. The workspace's own charge is not confirmed yet. 4.5 plan approved 2026-12-19. 4.5a and 4.5b (cases 005–008) merged in PR #20 (`dce1aa5`). 4.5c, the agent's acceptance check, ran on 2026-12-19 and passed, subject to the Console comparison. 4.5d: `dev-1` ran on `6c8c646` (72 trials, $6.04), was scored, verified and exported. The owner decided on no tuning round: `dev-1` is the freeze reference, F = `6c8c646`. 4.5d merged in PR #22 (`d40c382`). 4.5e: `phase-4-freeze` tagged on `6c8c646` and pushed. 4.6 preparation done, for review |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`), refined for GitHub readers in the 4.4 PR. Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
@@ -1812,13 +1812,51 @@ The review sheet records each quote's kind (refinement 7). The evidence-kind tal
 
 The holdout README's sentence is to be corrected in the 4.6 PR. Its folder may change after the freeze.
 
+### 2026-12-19, 4.6 preparation: the freeze, and authoring the holdouts in isolation
+
+The owner merged the 4.5d PR as PR #22 (`d40c382`), created the annotated tag `phase-4-freeze` (tag object `ccf0b80`) on `6c8c646`, pushed it and verified it independently. The offline freeze check passed for the owner, and again for me at `d40c382`. The owner approved the 4.6 preparation, including recording the SHA-256 of each approved key before any trial. No holdout content was written or opened in this session, no paid call was made, and nothing frozen changed.
+
+**The procedure** (in `evals/holdout/README.md`, whose planned harness check is withdrawn: adding it after the freeze would change a frozen file)
+- **Authoring.** A separate Claude Code session, in its own clone, authors the four cases, `holdout-001` to `holdout-004`, one per classification, one of them adversarial. Its own clone gives it its own project memory, so it carries none of this session's development results. The clone still contains the committed development results (`results/`), this log, the README, `design/` and `agent/`. Its prompt therefore:
+  - names those paths and forbids reading them by any route: opening, listing, searching, or Git commands, `git log` included
+  - requires every search to name an allowed path
+  - overrides the instructions in `CLAUDE.md` that would send it to this log or the README
+
+  It reads only the scoring rules, the development cases as format examples, the schema, `build_case.py` and the product. As a further guard, the owner hides those paths with a sparse checkout. Git still holds them, so this only prevents accidental reads; the prompt does the real work. The owner approves the outlines, reads every patch before it is first built, and approves the keys.
+- **The key lifecycle.**
+  1. Before any trial: the keys live only in `agentic-docs-holdout-private\keys\`, outside the repository, and their SHA-256 hashes are committed with the cases in `evals/holdout/answer-keys.sha256`.
+  2. During the trials, the first run and any resumed one, no key is in the repository's folder.
+  3. After the last trial: the keys are verified against the committed hashes, copied into the ignored `evals/holdout/<case>/answer.json`, and each copy verified again. Then `score` (once), `verify` and `export`.
+  4. Publication: the keys are committed with the exported results.
+- **Before every holdout execution or resumption**, on the same command line as each `run_eval.py run --split holdout`: the key-absence check, then the offline freeze check. The key-absence check requires `answer-keys.sha256`, refuses any file under `evals/holdout/` but `README.md`, `answer-keys.sha256`, `case.json`, `change.patch` and `pr.md`, and stops if any part of the folder cannot be listed.
+
+**Local helpers, in the ignored `work/holdout-kit/`.** They are not part of the frozen system, and send nothing to any API.
+- `prepare_holdout.py` prepares a holdout case, and refuses an output folder inside the repository.
+- `check_holdout_key.py` checks one key, kept outside the repository, against its case. It checks the bytes (UTF-8 without a BOM, LF, a final newline), that the case folder holds no key, the schema, that every citation resolves in a freshly prepared bundle, and that the key scores perfectly as a report, as `tests/test_score_report.py` requires of the development keys. It cannot judge whether a classification or a choice of locations is right.
+- `keys.py` has three commands. `record` writes the hash file once, and refuses a second time. `verify` checks the keys against it. `place` verifies, copies, and verifies each copy. All three require exactly `holdout-001` to `holdout-004`, in the keys folder, in the hash file and in `evals/holdout/`. A missing case, an extra case, a stray file, or a folder that cannot be listed stops them before anything is written. It refuses a keys folder inside the repository, and prints names and hashes, never content.
+- `freeze_check.py` runs the harness's `check_freeze` offline, after the clean-tree and lockfile checks.
+- `AUTHORING-PROMPT.md` is the self-contained prompt for the authoring session.
+
+**How the helpers were tested**, on development cases and synthetic layouts only:
+- `check_holdout_key.py`, on case-007's key copied outside the repository: PASS. A misquoted citation fails. CRLF line endings fail. A key inside the repository is refused, and so is a case folder holding `answer.json`. A changed classification passes, which shows the limit above.
+- `keys.py`, 25 checks on synthetic keys and case folders, all passing:
+  - the earlier behavior: it records the hashes, refuses to record them twice, verifies them, catches a one-byte change, refuses to place over an existing key, places and verifies the copies, and refuses a keys folder inside the repository
+  - missing cases: three keys (for each command), a case folder without `answer.json`, only three committed cases
+  - unexpected cases: an extra `holdout-005` key (for each command), a stray file in the keys folder or in a case folder, an extra or misnamed committed case folder
+  - the hash file: a missing line, a line for `holdout-005`, a duplicate line, a malformed line, no hash file, and a keys folder that does not exist
+
+  Two broken copies were caught: one that ignores unexpected entries (4 checks fail), and one that ignores a missing hash line (the run crashes on that check).
+- The key-absence check, run as a whole command line in a new PowerShell process on synthetic folders: a clean folder prints OK and the rest of the line runs. Each of these stops it before the rest of the line, with its own message: a missing folder, a subfolder denied by an ACL, a key present, another unexpected file, a missing hash file.
+- The sparse checkout, in a scratch clone of this repository: `results/`, this log, the README, `design/` and `agent/` are absent from the folder, `git status` stays clean, and with case-007 as a stand-in `prepare_holdout.py` prepares a complete investigation and `check_holdout_key.py` gives PASS and FAIL as before. The patterns must be set from PowerShell: Git Bash rewrites arguments that start with `/` into Windows paths.
+- `freeze_check.py`: passed at `d40c382`.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner merges the 4.5d PR (the export and this log only), and reads the Console's cumulative figure: about $7.06 expected.
-2. 4.5e: the owner creates the annotated tag `phase-4-freeze` on `6c8c646`, the commit `dev-1` ran on, and pushes it.
-3. 4.6: a separate session drafts the holdout patches after the tag. The owner writes or approves the PR texts and keys, and keeps the keys outside the repository. The cases are committed under `evals/holdout/` without keys. They are run once, 3 trials per method, with a key listing before each command. 24 paid trials at `dev-1`'s rates come to about $3. The keys are placed for `score` only after every trial has finished, and committed with the export.
+1. The owner merges the 4.6 preparation PR (`evals/holdout/README.md` and this log), and runs `freeze_check.py`.
+2. 4.6a: the separate session authors the four cases in its sparse clone. The owner approves the outlines, the patches and the keys. The owner records the key hashes with `keys.py record` and commits the cases and `answer-keys.sha256` (no keys) through a PR.
+3. 4.6b: the holdout evaluation, `holdout-1`, 3 methods × 4 cases × 3 trials, about $3 estimated, on the owner's explicit authorization. The key-absence check and the freeze check run before the first run and before every resumption. After the last trial, the keys are verified and placed, and the evaluation is scored once, verified and exported. Then the keys are committed with the results.
 4. 4.7: the report, the human evidence review, and the README and design updates.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
