@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12). 4.1 harness built and corrected after two reviews, on branch `phase-4/evaluation-harness`, not committed. Paid evaluation is disabled until 4.2 |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) committed as `dc75cdc` in PR #14. The review's four recovery defects are fixed on the branch, not yet committed. Paid execution stays off |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
 
@@ -1268,14 +1268,214 @@ No API call was made, and no holdout content or answer key was opened by hand. T
 - a timeout on the test runs in case preparation
 - reports that account for every difference, or fixes that are true
 
+### 2026-12-18, 4.2 batch 1: the paid-run safeguards (4.2a–4.2d)
+
+Built on branch `phase-4/paid-run-safeguards`, from `c25c63f` (the merge of PR #13). Nothing is committed. No API call was made and no holdout content or answer key was opened. The tests read the development keys, as before. Paid execution stayed off in the code (`PAID_EXECUTION = False`, `PROVIDER_LIMIT_DECISION = ""`). Tests turn it on only in their own temporary folders, and an automatic guard fails any test that touches this project's ledger or key.
+
+**What was built.** One module, `scripts/spending.py`. Every paid request goes through it.
+- **4.2a, the gate.**
+  - Paid runs are refused unless `PAID_EXECUTION` is on and a provider-side limit decision is recorded.
+  - `investigate.py`, `run_cases.py` and `run_eval.py` check the gate before they read the key, take the lock or prepare anything.
+  - Only `spending.py` reads the key or makes an SDK client, and a test scans every script for this.
+  - The client never retries.
+  - A request must set `max_tokens` to at most 16,000. A test captures the body the SDK actually sends.
+- **4.2b, the lock.**
+  - It is one file in `.git/agentic-docs-lab/spending/`: `msvcrt` on Windows, `flock` elsewhere.
+  - The OS releases it when its process dies, child processes do not inherit it, and it can be taken again within one process.
+  - `run`, `score`, `verify` and `export` hold it from start to end, for unpaid methods too.
+  - `run_cases.py` never holds it while `investigate.py` runs.
+- **4.2c, the ledger and the budget.**
+  - The ledger is an append-only JSONL file beside the lock. Amounts are exact decimals, stored as strings.
+  - A run's reservation is written and flushed to disk before its first request is sent. A run that sends nothing writes nothing.
+  - At the end, the run settles: its estimated cost, plus the predicted maximum of every request that got no answer.
+  - A run that never settles is counted at its whole $2 cap.
+  - Admission:
+    - $40 project budget, counted from activation
+    - $16 provisional holdout reserve, which development and demo runs cannot use
+    - prices checked within 30 days, keyed by model and table hash
+    - no flag waiting for review
+  - Recovery:
+    - `repair-tail` voids a torn last line with a marker and removes nothing.
+    - `set-aside` then `restore` handles damage before valid entries.
+    - `reconcile` handles a copy whose history differs.
+  - `export` writes a copy of the ledger into each result.
+  - `status` only reads.
+- **4.2d, the limit per run.**
+  - Each request gets a predicted maximum, worked out from its size, and is refused if it could take the run's estimate past $2.
+  - Each answer is checked against its prediction and the price table. A mismatch stops the run and flags it, and no paid run starts until the owner records a review.
+- **In the harness.**
+  - A paid trial is admitted before its record is written.
+  - Its record links to its ledger run.
+  - A resumed trial that was started but never finished takes its link from the ledger. It is never sent again.
+  - `score` and `export` refuse when trials and ledger runs do not match, in either direction.
+
+**Terminology.** The $2 limit applies to the estimated cost: token counts times the project's price table. It is not a limit on the bill. Provider-billed cost is visible only in the Console. A provider-side spend limit is a separate backstop and has not been decided.
+
+**Deviations.**
+- **Process:** I wrote `spending.py` before its tests, not tests first. To make up for it, the tests were shown failing on the 4.1 code, and every safeguard has a broken copy that a test catches. Both are below.
+- **Architecture:** none from the approved design.
+- **Changes to 4.1 behavior:**
+  - The ledger, not the trial records, counts spending. A trial whose request got no answer counts that request's predicted maximum. Before, any paid trial that did not finish counted its whole cap.
+  - A finished paid trial now fails if its run record's cost or request count differs from the ledger's.
+  - The 4.1 stop for a trial that cost more than its cap is replaced by the flag.
+  - `--budget` and `--env-file` are gone.
+
+**Tests.**
+- `test_spending.py` is new: 65 tests, 115 cases. 12 of the cases run each command through its options, as the owner types it: `status`, `init`, `check-prices`, `review`, `restore`, `reconcile`, `repair-tail` and `set-aside`, and the refusals.
+- `test_run_eval.py`: 95 cases before, 102 now. 13 tests are new or rewritten, and the 10 they replace were about budget inputs, `spent()` and key reading.
+- `test_investigate.py`: its command-line tests run through a test ledger. Its client test moved to `test_spending.py`.
+- `test_score_report.py`: two `run_cases` budget tests are replaced by two ledger tests.
+- **On the 4.1 code** (its scripts with the new `spending.py`, in a scratch copy without the holdout folder): 120 of 288 cases in these four files fail.
+  - In `test_spending.py`, the five tests of the entry points fail.
+  - Most `test_run_eval.py` failures stop at 4.1's refusal of every paid method. They show that the link to the ledger is missing, not each behavior; the broken copies show each behavior.
+- **Broken copies:** 20, in a scratch copy, and all 20 are caught, each by the test aimed at it:
+  - no flush before the request
+  - sending before the reservation
+  - no per-request limit
+  - no repair marker
+  - `>=` at the $40 boundary
+  - no holdout reserve
+  - flags that never block
+  - SDK retries
+  - `status` writing
+  - unanswered requests counting nothing
+  - damage before valid entries treated as harmless
+  - the harness without the lock
+  - no admission before each trial
+  - no cross-check of trials and ledger
+  - no ledger link on resume
+  - the agent reading a refusal as an API error
+  - `run_cases` holding the lock
+  - `check-prices` passing its two dates swapped
+  - `restore` defaulting its allowance to zero
+  - a refused command exiting 0
+- **Crash and failure tests.**
+  - A paid run killed at six points: while writing its reservation, after the reservation is durable, with a request in flight, before the settlement, while writing it, and after it.
+  - A harness killed after its run settled and before the trial's final record. The resume reconciles the trial and sends nothing.
+  - Short and failed writes, and a failed flush.
+  - A timeout or connection error: one attempt, counted at its predicted maximum.
+  - A repair interrupted after its newline, and one interrupted inside its entry.
+- **Full suite**, three passes. The skip is the link test, as before.
+  - First: 1025 passed, 1 skipped, in 5 min 12 s. The harness lock test was added after this pass started.
+  - Second, with it: 1026 passed, 1 skipped, in 5 min 12 s.
+  - Final, after the 12 command-line cases: 1038 passed, 1 skipped, in 5 min.
+
+**Not yet verified.**
+- The `flock` path on Linux. The CI comes in 4.2e.
+- Durability through a power cut.
+- The `inference_geo` value a real request reports.
+- The estimate against the bill.
+- The predictor on content it has not seen.
+
+### 2026-12-18, 4.2 batch 2: harness resume, Linux CI and the documents (4.2e)
+
+The owner approved batch 1 for continuation, with one consolidated independent safety review of all of 4.2 at the end. Same branch, still nothing committed. No API call was made, no holdout content was opened, and paid execution stayed off.
+
+**One harness change, shown failing first.** `run` no longer starts a paid trial that the ledger already holds when the trial has no record, which happens when its evaluation folder was deleted or moved. Before the change, the new test failed: the rerun started trial-1 again and recorded it `failed`, because the ledger refused the repeated run key. Nothing was sent, but the record was misleading. Now the run stops before the trial and says how to recover: put the folder back, or run under a new evaluation name.
+
+**Tests added: 8 cases.**
+- `test_run_eval.py`, 102 cases to 106:
+  - A harness killed at three points: before the request, with the request in flight, and after the run settled. Each resume marks the trial `interrupted`, sends nothing, and leaves the ledger unchanged. The trial keeps its ledger link and is scored as no report. This replaces batch 1's single kill test.
+  - Two harnesses on one evaluation. While the first is inside a trial, the second is refused as busy and writes nothing. The trial runs once: one reservation, one settlement, one request.
+  - Deleting the evaluations folder changes no total, and no trial starts again.
+- `test_spending.py`, 115 cases to 119:
+  - Random answers from a fixed seed (20261218): 30 runs of up to 200 requests. No run's estimate passed its cap and nothing was flagged. The highest run reached $1.9944108 of its $2, so the limit was tested close to the cap.
+  - `investigate.py` is refused while another process holds the lock: exit 2, no request, nothing written.
+  - `investigate.py` killed before its first request leaves the ledger unchanged. Killed with the request in flight, it leaves an open run counted at its whole $2 cap and listed by `status`.
+
+**Linux CI.** `.github/workflows/spending-tests.yml` runs `tests/test_spending.py` on `ubuntu-24.04` with Python 3.13, on every pull request and every push to `main`. Linux is where the lock uses `flock` and the ledger's file moves use `os.link`.
+- No secrets. The token is read-only (`contents: read`), and the checkout does not keep it (`persist-credentials: false`).
+- Both actions are pinned to full commit SHAs, looked up with the owner's approval: `actions/checkout` v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) and `actions/setup-python` v7.1.0 (`6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`). Each tag points at a commit on its repository's main branch.
+- Packages come from `requirements.lock.txt` with `--no-deps`, then `pip check`. There is no package cache.
+- 15-minute limit. A newer run on the same branch cancels the older.
+- These tests need no Git history (they make their own `.git` folders), so the default shallow checkout is enough.
+- **The lockfile on Linux.** I checked it from the installed packages' metadata, with platform markers evaluated for Linux: every package a locked package requires is in the lockfile. `pip check` passes on Windows. The lockfile pins versions, not hashes.
+
+**Documents.**
+- `design/evaluation.md`:
+  - A new section, "Paid runs (4.2)": the terms, the switch, the lock, the ledger, admission, the limit per run, the answer check, recovery, exported copies, what is not guaranteed and how it is tested.
+  - The budget, the `run` refusals, the trial table, the budget rules and the list of what the harness does not guarantee now describe the ledger.
+  - The milestone table: 4.2 is the paid-run safeguards, and cases 005–008 are planned separately, after it.
+- `design/agent.md`: the gate, the check before each request, the new exit codes, and `spending.py` as the only code that reads the key. `--env-file` is gone.
+- `.env.example`: only `scripts/spending.py` reads the key. This settles 4.1's open item 4.
+
+**Broken copies: 28, all caught,** each by the test aimed at it. These are batch 1's 20 plus 8 new ones:
+- a run key used twice
+- open runs counted at $0
+- the switch not checked
+- exported copies not compared
+- a pricing problem counted at its estimate only
+- a paid run without the lock
+- the bound forgetting the last answer's output
+- the harness starting a trial the ledger already holds
+
+The unchanged copy passes the same tests: 270 cases.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1046 passed and 1 skipped (the link test, as before), in 4 min 45 s. It was 1038 and 1 after batch 1.
+
+**Not yet verified.**
+- The `flock` path and the rest of the spending tests on Linux, until the owner pushes and the workflow runs.
+- Durability through a power cut.
+- The `inference_geo` value a real request reports.
+- The estimate against the bill.
+- The predictor on content it has not seen.
+
+### 2026-12-19, PR #14 review: four recovery defects fixed
+
+The owner committed 4.2 as `dc75cdc` and opened PR #14. Its Linux CI job passed all 119 spending tests. The independent review approved the architecture and reproduced three defects, plus one gap to close before paid activation. All four were in the ledger's recovery paths, and each could lower recorded spending or let a run start again. Same branch, nothing committed. No API call was made, no holdout content was opened, and paid execution stayed off.
+
+I replayed the review's four scenarios on `dc75cdc` with a scratch script. Each reproduced exactly:
+1. A changed byte inside a reservation made every later entry read as the damaged tail of an interrupted write. `repair-tail` voided them all: $1.75 became $0, and a run was admitted.
+2. After `reconcile`, a run key that only the copy held could run again: the stand-in client received the request. When each history had run its own `d/1` after the split, $1.20 of spending counted as $0.70, the larger of the two.
+3. A restore cut off after the copy's entries, before the `restored` entry, left a ledger that looked whole. It counted $1.00 of the $24.00 intended and admitted a run.
+4. With the ledger file deleted, and no exported copy and nothing in `archive/`, `init` started a new ledger at $0.
+
+The same script on the fixed code: refused, no request sent, $1.20, no ledger (runs refused), refused.
+
+**The fixes**, each kept to the code path the review named:
+1. **`parse()`.** One append writes one line, and a newline is written only with a whole line. So an interrupted write can leave only the start of a line, with no newline. A damaged line that ends in a newline is now fatal ("changed inside"), unless repair-tail ended it with its marker. Recovery is `set-aside` and then `restore`. A torn last line and an entry missing only its newline stay repairable, as before.
+2. **`reconcile()`.** The `reconciled` entry gains `copy_runs`: the copy's run keys, including ones the copy itself had consumed, that this ledger lacks. These keys are consumed.
+   - A paid run refuses a consumed key, and a ledger that reserves one is inconsistent.
+   - `recorded_link` returns a link for a consumed key, so the harness refuses to start that trial.
+   - The harness's ledger cross-check reports any consumed key of the evaluation it checks.
+
+   Counting:
+   - A run reserved before the histories split is one run, at the larger of its two amounts.
+   - A key that each history reserved after the split is two runs, so both amounts count.
+   - So does a shared reservation settled differently on each side, which no single run can produce. My first version missed this case. The new test caught it when both histories wrote byte-identical reservations in the same second.
+3. **`restore()`.** It never appends now. It builds the whole new ledger and checks it, moves the existing ledger into `archive/` (`ledger-<stamp>-before-restore.jsonl`), then creates the new one through the existing `_create`, whole or not at all. A crash leaves the old ledger or no ledger, and no ledger refuses every paid run. Without a ledger, `restore` refuses a source that lacks entries of any ledger in `archive/`. That makes the owner restore from the archive and then reconcile, so no restore discards a history.
+4. **`init`.** `initialized.json`, beside the ledger, lists every ledger identity created in this clone. `_create` writes it, atomically, before the new ledger is moved into place, so no ledger exists that the marker doesn't know. With a marker and no ledger file, `init` refuses. The only way past is `--replaces-missing-ledger ID` with an explicit `--unrecorded-allowance-usd`; the note then records the replacement. An unreadable marker is refused, never treated as absent. `status` lists the identities and still writes nothing.
+
+**Format.** The `reconciled` entry has a new required field. No real ledger exists yet, so the format number stays 1.
+
+**Tests: test_spending 119 to 151 cases, test_run_eval 106 to 107.**
+- The damage test now checks each kind of damage three ways. With a newline or CRLF the ledger is fatal and repair-tail refuses it. With no newline it is repairable, as before.
+- A changed byte, or a lost newline, inside a reservation: fatal, not admitted, repair-tail refused, nothing written.
+- A marked line followed by anything but its own repair is fatal. This keeps the older check covered now that whole damaged lines are caught earlier.
+- Reconcile: a consumed key is never run again, and its link names the reconciled entry. Overlapping keys count both amounts, with and without byte-identical reservations. A `reconciled` entry without valid `copy_runs` is not an entry.
+- Restore: the review's cut-off case. A kill at each of four points: before the new ledger is written, after it is written, after the marker, after the move. Each leaves the old ledger kept in `archive/`, and either no ledger or the whole new one at $24.00. An interrupted allowance-only restore must restart from the ledger it moved aside.
+- Init: refused with a missing ledger file. The replacement path needs the lost identity and an explicit allowance, from the command line too. An unreadable marker is refused and left untouched. An init killed after its marker leaves no ledger and refuses until told. Only `_create` writes the marker.
+- Harness: a trial whose run is known only from a reconciled copy never starts again, and the cross-check reports it.
+
+On `dc75cdc` the new and changed tests fail (33 of 41 selected). Some fail only because the new names don't exist there. The replay script above shows the behavior itself.
+
+**Broken copies: 41 of 41 caught.** These are 4.2's 28, one of them updated for the new lines, plus 13 for the fixes: a whole damaged line read as an interrupted write; reconcile forgetting the copy's keys; a paid run, `recorded_link` and the harness cross-check each ignoring consumed keys; overlapping runs at the larger amount; a shared run settled two ways counted once; restore deleting the old ledger; restore without a ledger ignoring `archive/`; init ignoring the marker; the marker written after the ledger appears; a replacement without an allowance; an unreadable marker read as none.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1079 passed and 1 skipped (the link test, as before), in 5 min 48 s, with the broken copies running alongside for part of it. It was 1046 and 1 at `dc75cdc`. The unchanged copy passes the 303 tests the broken copies use.
+
+**Limits, stated in `design/evaluation.md`:**
+- A ledger cut short exactly at an entry boundary still reads as whole. Cut just before an entry's newline, it reads as an interrupted write. Only an exported copy shows the difference.
+- Deleting the whole spending folder also deletes the marker.
+- Ambiguous reconciles may count a run twice, never zero times.
+
+**Not yet verified:** the new tests on Linux, until the owner pushes.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. 4.1 harness, with its corrections: review, commit and merge. Delete or move `sage-phase-4.0.txt` first, or the harness will refuse to run.
-2. 4.2:
-   - First, the paid-run safeguards: one evaluation process at a time, and budget enforcement that holds during a trial. Paid execution stays off until both have tests and the owner approves.
-   - Then cases 005–008.
+1. The owner reviews the PR #14 review fixes, commits and pushes them. The new spending tests then run on Linux. The owner merges.
+2. After the merge, the owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console. Then cases 005–008.
 3. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.

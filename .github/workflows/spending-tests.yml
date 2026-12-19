@@ -1,0 +1,41 @@
+# The spending tests on Linux, where the spending lock uses flock rather than msvcrt.
+#
+# No secrets: the tests use a fake key in temporary folders and stand-ins for the Claude API, and they refuse
+# the network. The token is read-only, the two official actions are pinned to full commit SHAs, the packages are
+# exactly those of requirements.lock.txt, and the job has a time limit.
+name: spending tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spending-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spending-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the locked packages and nothing else
+        run: |
+          python -m pip install --disable-pip-version-check --no-deps -r requirements.lock.txt
+          python -m pip check
+
+      - name: Run the spending tests
+        run: python -m pytest tests/test_spending.py -q -p no:cacheprovider

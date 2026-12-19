@@ -5,8 +5,9 @@
     python scripts/run_eval.py verify --split development --evaluation dev-1
     python scripts/run_eval.py export --split development --evaluation dev-1
 
-Paid methods are refused until milestone 4.2 adds the execution lock and the
-budget enforcement they need (PAID_EXECUTION). Methods that cost nothing run.
+Paid methods go through scripts/spending.py, and are refused while its
+PAID_EXECUTION is off. Methods that cost nothing run. Each command holds the
+spending lock from start to end, so one evaluation process runs at a time.
 
 Everything is written under work/evaluations/<split>/<evaluation>/, which Git ignores:
 
@@ -31,10 +32,11 @@ Any status but finished stops the run, so one fault cannot fail every trial in
 turn. A trial with a record is never run again, so no request is repeated:
 after a stop, find the cause, then run again to go on with the trials not yet run.
 
-A paid trial starts only if its cap still fits in the Phase 4 budget, counted
-over every evaluation in both splits. A finished trial counts at its recorded
-cost. Any other paid trial counts at its cap, or at its cost if higher. A record
-that cannot be read stops the count. These are estimates from token counts.
+A paid trial starts only if the spending ledger admits it: its cap must fit in
+the $40 project budget, and outside the holdout split in what the holdout
+reserve leaves. The ledger, not the trial records, is what counts spending. A
+paid trial's record links to its run in the ledger; `score` and `export` refuse
+an evaluation whose trials and ledger runs do not match, in either direction.
 
 Splits are never mixed: an evaluation has one split, its cases come from that
 split's folder (evals/cases or evals/holdout), and `score` reads only that
@@ -48,10 +50,11 @@ finished trials from their files, and every other trial as no report.
 `export` checks those links again, and that the aggregate is what the scores
 give. It copies into results/<split>/<evaluation>/ the manifest, the scoring
 record, the aggregate and each trial's record and score, with the run record and
-report of finished trials, and the SHA-256 of every file it leaves behind.
+report of finished trials, the SHA-256 of every file it leaves behind, and a copy
+of the spending ledger (spending.jsonl, described by spending.json).
 
-Exit codes: 0 done; 1 stopped (the budget, a trial that did not finish, or a
-verification that found differences); 2 refused.
+Exit codes: 0 done; 1 stopped (the budget, a trial that did not finish, a
+spending problem, or a verification that found differences); 2 refused.
 """
 
 import argparse
@@ -67,6 +70,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal
 from importlib import metadata
 from pathlib import Path
 from typing import Callable
@@ -74,20 +78,14 @@ from typing import Callable
 import aggregate_scores
 import bundle_tools
 import score_report
+import spending
 from investigate import write_atomically
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 1
 SPLITS = {"development": "evals/cases", "holdout": "evals/holdout"}
 FREEZE_TAG = "phase-4-freeze"
-BUDGET_USD = 40.0
-PER_RUN_CAP_USD = 2.0
-# Off until milestone 4.2: a paid evaluation needs one process at a time and spending it can rely on.
-PAID_EXECUTION = False
-PAID_DISABLED = ("paid methods are disabled until milestone 4.2 adds the execution lock and the budget "
-                 "enforcement they need: no paid evaluation runs before then")
-# An SDK retry is a request the harness never sees, so it could not be counted: an evaluation makes none.
-EVALUATION_MAX_RETRIES = 0
+MICRO = Decimal("0.000001")
 PLANNED = {"deterministic": "4.3", "oneshot": "4.4"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 TERMINAL = ("finished", "failed", "uncertain", "invalid", "interrupted")
@@ -97,7 +95,7 @@ MEASURED = {"report_accepted", "report_rejected", "no_report", "refused", "budge
 HASHED = ["requirements.lock.txt", "evals/SCORING.md", "evals/observe.json", "agent/prompt.md", "agent/settings.json"]
 HASHED_SCRIPTS = ["score_report.py", "aggregate_scores.py", "report_rules.py", "drift_schema.py", "changed_coverage.py",
                   "bundle_tools.py", "investigate.py", "prepare_case.py", "build_case.py", "supervise_runs.py",
-                  "run_requests.py", "plan_requests.py", "compare_runs.py", "run_eval.py"]
+                  "run_requests.py", "plan_requests.py", "compare_runs.py", "run_eval.py", "spending.py"]
 # What decides a score, hashed into scoring.json when the evaluation is scored.
 SCORING_FILES = ["evals/SCORING.md", "scripts/score_report.py", "scripts/aggregate_scores.py",
                  "scripts/report_rules.py", "scripts/drift_schema.py", "scripts/bundle_tools.py", "scripts/run_eval.py"]
@@ -105,25 +103,27 @@ RECORDS = {"trial.json", "score.json"}  # the harness's own files in a trial fol
 EXPORTED = ["trial.json", "run.json", "report.json", "score.json"]
 
 
-class Refused(Exception):
-    pass
+Refused = spending.Refused  # one kind of refusal, whether the harness or the spending ledger refuses
 
 
 @dataclass
 class Method:
-    """One way of producing a report. `run(bundle, output)` writes run.json, and report.json if it has one.
+    """One way of producing a report. `run(bundle, output, session)` writes run.json, and report.json if it has one.
 
     run.json carries status, reason, report_attempts, turns, usage and cost_usd, as the agent's does, and
-    api_requests ({"sent", "answered"}) when the method calls an API.
+    api_requests ({"sent", "answered"}) when the method calls an API. A paid method sends every request through
+    `session` (a spending.Session, priced and limited by `settings`); an unpaid one gets None.
     """
 
     name: str
-    run: Callable[[Path, Path], None]
+    run: Callable[[Path, Path, object], None]
     paid: bool
     max_cost_usd: float
     check_rules: bool  # True when the method's reports were not checked by report_rules before acceptance
     config: dict  # recorded in the manifest: model and request settings, never a secret
     secrets: tuple = field(default=())
+    settings: dict | None = None  # a paid method's model, prices and max_cost_usd, as spending.py reads them
+    client: Callable | None = None  # makes a stand-in for the API client: tests only
 
 
 def sha256(data: bytes) -> str:
@@ -162,9 +162,25 @@ def is_amount(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def check_budget(budget) -> None:
-    if not is_amount(budget) or not 0 <= budget <= BUDGET_USD:
-        raise Refused(f"the budget must be a number from 0 to {BUDGET_USD:.2f} USD, the Phase 4 budget, not {budget!r}")
+def ledger_key(split: str, evaluation: str, method: str, case: str, number: int) -> str:
+    """A trial's run key in the spending ledger."""
+    return f"eval/{split}/{evaluation}/{method}/{case}/trial-{number}"
+
+
+def micro(value) -> Decimal | None:
+    """A cost as recorded (a float in run.json, a string in the ledger), to a millionth of a dollar."""
+    if isinstance(value, str):
+        try:
+            return spending.amount(value).quantize(MICRO)
+        except ValueError:
+            return None
+    return Decimal(repr(value)).quantize(MICRO) if is_amount(value) and value >= 0 else None
+
+
+def requests_sent(run: dict | None):
+    requests = (run or {}).get("api_requests")
+    sent = requests.get("sent") if isinstance(requests, dict) else None
+    return sent if isinstance(sent, int) and not isinstance(sent, bool) else None
 
 
 def now() -> str:
@@ -293,35 +309,6 @@ def output_hashes(trial_dir: Path) -> dict:
             if path.is_file() and not (path.parent == trial_dir and path.name in RECORDS)}
 
 
-def spent(evaluations: Path) -> float:
-    """Estimated spending over every trial of every evaluation in both splits.
-
-    A finished trial counts at its recorded cost. Any other paid trial counts at its cap, or at its recorded
-    cost if higher: it may have been charged for requests that left no usage behind. Spending that cannot be
-    established is refused, never guessed.
-    """
-    total = 0.0
-    evaluations = Path(evaluations)
-    for trial_file in sorted(evaluations.glob("*/*/trials/*/*/trial-*/trial.json")):
-        label = trial_file.parent.relative_to(evaluations).as_posix()
-        trial = read_record(trial_file, f"trial record of {label}")
-        if not trial.get("paid"):
-            continue
-        cap = trial.get("max_cost_usd")
-        if not is_amount(cap) or cap < 0:
-            raise Refused(f"spending cannot be established: the trial record of {label} has no usable cap")
-        run = read_run(trial_file.parent)
-        cost = run.get("cost_usd") if run else None
-        usable = is_amount(cost) and cost >= 0
-        if trial.get("status") == "finished":
-            if not usable:
-                raise Refused(f"spending cannot be established: the run record of the finished trial {label} "
-                              "has no usable cost")
-            total += cost
-        else:
-            total += max(cap, cost) if usable else cap
-    return total
-
 
 def scrub_secrets(folder: Path, secrets) -> list[str]:
     """Remove every file in `folder` that holds one of `secrets`. Returns the removed names."""
@@ -336,7 +323,8 @@ def scrub_secrets(folder: Path, secrets) -> list[str]:
     return removed
 
 
-def outcome(method: Method, error, removed: list, run: dict | None, trial_dir: Path) -> tuple[str, str | None]:
+def outcome(method: Method, error, removed: list, run: dict | None, trial_dir: Path,
+            session=None) -> tuple[str, str | None]:
     """A trial's status when its method returns, and why it did not finish."""
     if removed:
         return "invalid", "a secret of the method was found in " + ", ".join(removed) + "; those files were removed"
@@ -361,6 +349,10 @@ def outcome(method: Method, error, removed: list, run: dict | None, trial_dir: P
         return "failed", f"the run record says {status}, which does not match the report.json found"
     if method.paid and not (is_amount(run.get("cost_usd")) and run["cost_usd"] >= 0):
         return "failed", "the run record has no usable cost, so its spending cannot be counted"
+    if method.paid and (session is None or micro(run["cost_usd"]) != session.estimated.quantize(MICRO)):
+        return "failed", "the run record's cost is not the spending ledger's estimate for the run"
+    if method.paid and requests_sent(run) != (session.sent if session else None):
+        return "failed", "the run record's count of requests sent is not the spending ledger's"
     return "finished", None
 
 
@@ -369,49 +361,35 @@ def default_prepare(case_id: str, destination: Path, cases_dir: Path) -> None:
     prepare_case.prepare(case_id, destination, cases_dir=cases_dir)
 
 
-def evaluation_client(key: str, settings: dict):
-    import investigate
-    return investigate.default_client(key, settings, max_retries=EVALUATION_MAX_RETRIES)
-
-
-def agent_method(root: Path = ROOT, env_file: Path | None = None, client_factory=None) -> Method:
-    """The investigation agent (scripts/investigate.py). The key is read here, and goes only to the client."""
-    import anthropic
-
+def agent_method(root: Path = ROOT, client=None) -> Method:
+    """The investigation agent (scripts/investigate.py). It never sees the key: spending.py reads it."""
     import investigate
 
     settings = investigate.load_settings(root / "agent" / "settings.json")
     prompt = (root / "agent" / "prompt.md").read_text(encoding="utf-8")
-    key = investigate.read_api_key(Path(env_file) if env_file else root / ".env")
-    if not key:
-        raise Refused(f"no {investigate.KEY_NAME} in the env file. Put your key in .env (see .env.example)")
-    factory = client_factory or evaluation_client
 
-    def run(bundle: Path, output: Path) -> None:
-        investigate.investigate(bundle_tools.Bundle(bundle), output, settings, prompt, factory(key, settings),
-                                secrets=(key,))
+    def run(bundle: Path, output: Path, session) -> None:
+        investigate.investigate(bundle_tools.Bundle(bundle), output, settings, prompt, session,
+                                secrets=session.secrets)
 
     config = {
-        "provider": "anthropic", "sdk_version": anthropic.__version__,
+        "provider": "anthropic", "sdk_version": spending.sdk_version(),
         "model": settings["model"], "effort": settings["effort"], "settings": settings,
-        "client": {"max_retries": EVALUATION_MAX_RETRIES, "timeout_seconds": settings["request_timeout_seconds"]},
+        "client": {"max_retries": 0, "timeout_seconds": settings["request_timeout_seconds"]},
         "prompt_sha256": sha256(prompt.encode("utf-8")),
         "tools_sha256": sha256(json.dumps(bundle_tools.TOOLS, sort_keys=True).encode("utf-8")),
-        "credentials": f"{investigate.KEY_NAME}, read from the env file at run time and never recorded",
+        "credentials": f"{spending.KEY_NAME}, read by scripts/spending.py at run time and never recorded",
     }
     return Method(name="agent", run=run, paid=True, max_cost_usd=settings["max_cost_usd"], check_rules=False,
-                  config=config, secrets=(key,))
+                  config=config, settings=settings, client=client)
 
 
 class Harness:
-    def __init__(self, root: Path = ROOT, methods: dict | None = None, prepare=None, budget: float = BUDGET_USD,
-                 evaluations: Path | None = None, paid_execution: bool | None = None):
+    def __init__(self, root: Path = ROOT, methods: dict | None = None, prepare=None, evaluations: Path | None = None):
         self.root = Path(root)
         self.methods = dict(methods or {})
         self.prepare = prepare or default_prepare
-        self.budget = budget
         self.evaluations = Path(evaluations) if evaluations else self.root / "work" / "evaluations"
-        self.paid_execution = PAID_EXECUTION if paid_execution is None else paid_execution
 
     # --- Checks ---
 
@@ -429,19 +407,22 @@ class Harness:
         if name in PLANNED:
             raise Refused(f"the {name} method is built in milestone {PLANNED[name]}, not yet")
         if name == "agent" and name not in self.methods:
-            if not self.paid_execution:  # refused before the key is read
-                raise Refused(PAID_DISABLED)
+            spending.gate()  # refused before anything of the agent is read
             self.methods["agent"] = agent_method(self.root)
         if name not in self.methods:
             raise Refused(f"unknown method {name!r}")
         method = self.methods[name]
         if method.paid:
-            if not self.paid_execution:
-                raise Refused(PAID_DISABLED)
-            cap = method.max_cost_usd
-            if not is_amount(cap) or not 0 < cap <= PER_RUN_CAP_USD + 1e-9:
-                raise Refused(f"the {name} method's cap per run must be above $0 and at most ${PER_RUN_CAP_USD:.2f}, "
-                              f"not {cap!r}")
+            spending.gate()
+            if not isinstance(method.settings, dict):
+                raise Refused(f"the {name} method is paid, but names no settings to price and limit it by")
+            try:
+                cap = spending.run_cap(method.max_cost_usd)
+            except Refused as refused:
+                raise Refused(f"the {name} method: {refused}") from None
+            if spending.run_cap(method.settings.get("max_cost_usd")) != cap:
+                raise Refused(f"the {name} method's cap differs from the max_cost_usd of its settings")
+            spending.price_table(method.settings)
         return method
 
     def check_cases(self, split: str, cases: list[str]) -> None:
@@ -509,7 +490,7 @@ class Harness:
         return bundles
 
     def run(self, split: str, evaluation: str, method_names: list[str], cases: list[str], trials: int) -> dict:
-        check_budget(self.budget)
+        """Run the trials not yet run. Holds the spending lock throughout: one evaluation process at a time."""
         folder = self.folder(split, evaluation)
         if not method_names or len(set(method_names)) != len(method_names):
             raise Refused("name each method once")
@@ -517,6 +498,19 @@ class Harness:
         self.check_cases(split, cases)
         if not isinstance(trials, int) or not 1 <= trials <= 10:
             raise Refused("trials must be a whole number from 1 to 10")
+        with spending.locked(self.root):
+            return self.run_locked(folder, split, evaluation, methods, cases, trials)
+
+    def admitted(self, method: Method, split: str, early: bool) -> None:
+        """Raise unless the ledger admits a paid run of `method` now. Early, a lack of budget is left to the trial."""
+        try:
+            spending.preflight(self.root, split, method.settings)
+        except spending.NotAdmitted as refused:
+            if not (early and refused.budget):
+                raise
+
+    def run_locked(self, folder: Path, split: str, evaluation: str, methods: list, cases: list[str],
+                   trials: int) -> dict:
         if split == "holdout":
             self.check_freeze()
         git_info = clean_state(self.root, "ran")
@@ -524,6 +518,9 @@ class Harness:
         problems = environment_problems(self.root, recorded)
         if problems:
             raise Refused("the installed packages differ from requirements.lock.txt: " + "; ".join(problems))
+        for method in methods:
+            if method.paid:  # before anything is prepared: the ledger, its checks and the key
+                self.admitted(method, split, early=True)
 
         manifest_path = folder / "manifest.json"
         if manifest_path.exists():
@@ -562,10 +559,13 @@ class Harness:
                     label = f"{method.name}/{case}/trial-{number}"
                     trial_dir = folder / "trials" / method.name / case / f"trial-{number}"
                     trial_file = trial_dir / "trial.json"
+                    key = ledger_key(split, evaluation, method.name, case, number)
                     if trial_file.exists():
                         trial = read_record(trial_file, f"trial record of {label}")
                         if trial.get("status") == "started":
-                            trial.update(status="interrupted", outputs=output_hashes(trial_dir),
+                            # What the ledger holds of it, written by its own process: never sent again.
+                            link = spending.recorded_link(self.root, key) if trial.get("paid") else None
+                            trial.update(status="interrupted", outputs=output_hashes(trial_dir), ledger=link,
                                          stop_reason="found still started by a later run: its process stopped")
                             write_json(trial_file, trial)
                             return self.stopped(f"{label} started and never finished, so it may have cost money. "
@@ -577,33 +577,51 @@ class Harness:
                     if trial_dir.is_dir() and any(trial_dir.iterdir()):
                         raise Refused(f"{label} holds files but no trial record: it may have run and cost money. "
                                       "Restore its trial.json, or remove the folder by hand once you know it did not")
-                    if method.paid:
-                        used = spent(self.evaluations)
-                        if used + method.max_cost_usd > self.budget + 1e-9:
-                            return {"status": "stopped_for_budget", "ran": ran, "skipped": skipped,
-                                    "spent_usd": round(used, 6), "budget_usd": self.budget}
+                    if method.paid:  # before its record is written: a trial the ledger refuses never starts
+                        try:
+                            self.admitted(method, split, early=False)
+                        except spending.NotAdmitted as refused:
+                            status = "stopped_for_budget" if refused.budget else "stopped"
+                            return {"status": status, "reason": str(refused), "trial": label, "ran": ran,
+                                    "skipped": skipped, **spending.summary(self.root)}
+                        except Refused as refused:
+                            return self.stopped(str(refused), label, ran, skipped)
+                        if spending.recorded_link(self.root, key) is not None:
+                            return self.stopped(f"the ledger already holds a run for {label}, but there is no trial "
+                                                "record for it: its folder was deleted or moved, and it may have cost "
+                                                "money. Put the folder back, or run under a new evaluation name",
+                                                label, ran, skipped)
                     trial = {
                         "type": "trial", "format": FORMAT, "evaluation": evaluation, "split": split,
                         "method": method.name, "case": case, "trial": number, "status": "started",
                         "paid": method.paid, "max_cost_usd": method.max_cost_usd,
                         "manifest_sha256": manifest_sha256, "bundle_sha256": manifest["bundles"][case]["sha256"],
                         "started_at": now(), "finished_at": None, "wall_seconds": None, "error": None,
-                        "run_status": None, "stop_reason": None, "outputs": None,
+                        "run_status": None, "stop_reason": None, "outputs": None, "ledger": None,
                     }
                     write_json(trial_file, trial)
                     began = time.monotonic()
-                    error = None
+                    error = session = None
                     try:
-                        method.run(folder / "bundles" / case, trial_dir)
+                        if method.paid:
+                            with spending.paid_run(self.root, run=key, split=split,
+                                                   purpose=f"scripts/run_eval.py {method.name}",
+                                                   settings=method.settings,
+                                                   client=method.client() if method.client else None) as session:
+                                method.run(folder / "bundles" / case, trial_dir, session)
+                        else:
+                            method.run(folder / "bundles" / case, trial_dir, None)
                     except Exception as caught:  # recorded by type only: its message may quote a secret
                         error = caught
                     trial["wall_seconds"] = round(time.monotonic() - began, 3)
                     trial["finished_at"] = now()
-                    removed = scrub_secrets(trial_dir, method.secrets)
+                    held = (*method.secrets, *(session.secrets if session else ()))
+                    removed = scrub_secrets(trial_dir, held)
                     run = read_run(trial_dir)  # None if missing, unreadable, or removed for holding a secret
-                    status, why = outcome(method, error, removed, run, trial_dir)
+                    status, why = outcome(method, error, removed, run, trial_dir, session)
                     trial.update(status=status, stop_reason=why, run_status=(run or {}).get("status"),
-                                 error=type(error).__name__ if error else None)
+                                 error=type(error).__name__ if error else None,
+                                 ledger=session.link() if session else None)
                     if removed:
                         trial["removed"] = removed
                     trial["outputs"] = output_hashes(trial_dir)
@@ -612,16 +630,15 @@ class Harness:
                     if status != "finished":
                         return self.stopped(f"{label} ended {status}: {why}. Find out why before running again; "
                                             "this trial will not run again", label, ran, skipped)
-                    cost = run.get("cost_usd")
-                    if method.paid and cost > method.max_cost_usd + 1e-9:
-                        return self.stopped(f"{label} cost an estimated ${cost:.4f}, over its ${method.max_cost_usd:.2f} "
-                                            "cap per run", label, ran, skipped)
-        return {"status": "finished", "ran": ran, "skipped": skipped,
-                "spent_usd": round(spent(self.evaluations), 6), "budget_usd": self.budget}
+                    if session is not None and session.problems:
+                        return self.stopped(f"{label}: the spending gate flagged its run, so no paid run starts until "
+                                            "the owner reviews it (`python scripts/spending.py status`): "
+                                            + "; ".join(session.problems)[:600], label, ran, skipped)
+        return {"status": "finished", "ran": ran, "skipped": skipped, **spending.summary(self.root)}
 
     def stopped(self, reason: str, label: str, ran: int, skipped: int) -> dict:
         return {"status": "stopped", "reason": reason, "trial": label, "ran": ran, "skipped": skipped,
-                "spent_usd": round(spent(self.evaluations), 6), "budget_usd": self.budget}
+                **spending.summary(self.root)}
 
     # --- score ---
 
@@ -666,9 +683,63 @@ class Harness:
             checked.append((method, case, number, trial_dir, trial))
         if missing:
             raise Refused(f"{len(missing)} trials have not run, such as {missing[0]}: resume the run first")
+        problems = self.ledger_problems(split, evaluation, checked)
+        if problems:
+            raise Refused(f"the trial records and the spending ledger do not match ({len(problems)}): "
+                          + "; ".join(problems[:5]))
         return checked
 
+    def ledger_problems(self, split: str, evaluation: str, trials: list) -> list[str]:
+        """Each paid trial's link against the ledger's run, and each of the evaluation's ledger runs against a trial."""
+        recorded = spending.recorded_runs(self.root, f"eval/{split}/{evaluation}/")  # None: there is no ledger
+        runs = recorded or {}
+        problems, linked = [], set()
+        for method, case, number, trial_dir, trial in trials:
+            label, key = f"{method}/{case}/trial-{number}", ledger_key(split, evaluation, method, case, number)
+            link, found, run = trial.get("ledger"), runs.get(key), read_run(trial_dir)
+            if not trial.get("paid"):
+                if link is not None:
+                    problems.append(f"{label} is not paid, but its record links to the ledger")
+                continue
+            if link is None:  # nothing reserved, so nothing can have been sent
+                if found is not None:
+                    problems.append(f"the ledger holds a run for {label}, which its record does not link")
+                elif (requests_sent(run) or 0) > 0:
+                    problems.append(f"{label}'s run record says requests were sent, and the ledger holds no run for it")
+                continue
+            linked.add(key)
+            if recorded is None:
+                problems.append(f"{label} links to a spending ledger, and there is none")
+                continue
+            if found is None:
+                problems.append(f"{label} links to a run the ledger does not hold")
+                continue
+            settle = found["settle"]
+            expected = {"ledger_id": found["ledger_id"], "run": key, "reserve_seq": found["reserve_seq"],
+                        "settle_seq": settle["seq"] if settle else None,
+                        "counted_usd": settle["counted_usd"] if settle else found["cap_usd"]}
+            if settle:  # an open run has no estimate in the ledger to compare
+                expected["estimated_cost_usd"] = settle["estimated_cost_usd"]
+            if not isinstance(link, dict) or {name: link.get(name) for name in expected} != expected:
+                problems.append(f"{label}'s link does not match the ledger's run")
+            elif trial.get("status") == "finished" and (
+                    settle is None or micro((run or {}).get("cost_usd")) != micro(settle["estimated_cost_usd"])
+                    or requests_sent(run) != settle["requests_sent"]):
+                problems.append(f"{label} finished, but its run record's cost or requests are not what the ledger "
+                                "settled")
+        problems += [f"the ledger holds run {key}, which no paid trial of this evaluation links"
+                     for key in sorted(set(runs) - linked)]
+        if recorded is not None:
+            problems += [f"run {key} of this evaluation ran on another history (reconciled in ledger entry {seq}), so "
+                         "these trial records cannot account for it"
+                         for key, seq in sorted(spending.consumed_runs(self.root, f"eval/{split}/{evaluation}/").items())]
+        return problems
+
     def score(self, split: str, evaluation: str) -> dict:
+        with spending.locked(self.root):
+            return self.score_locked(split, evaluation)
+
+    def score_locked(self, split: str, evaluation: str) -> dict:
         git_info = clean_state(self.root, "scored")
         folder = self.folder(split, evaluation)
         manifest, manifest_sha256 = self.read_manifest(folder, split, evaluation)
@@ -719,6 +790,10 @@ class Harness:
 
     def verify(self, split: str, evaluation: str) -> dict:
         """Prepare every case again, and compare it and the stored bundle with the files the evaluation started with."""
+        with spending.locked(self.root):
+            return self.verify_locked(split, evaluation)
+
+    def verify_locked(self, split: str, evaluation: str) -> dict:
         folder = self.folder(split, evaluation)
         manifest, _ = self.read_manifest(folder, split, evaluation)
         differences = []
@@ -736,6 +811,10 @@ class Harness:
         return {"matches": not differences, "differences": differences}
 
     def export(self, split: str, evaluation: str, destination: Path | None = None) -> Path:
+        with spending.locked(self.root):
+            return self.export_locked(split, evaluation, destination)
+
+    def export_locked(self, split: str, evaluation: str, destination: Path | None = None) -> Path:
         folder = self.folder(split, evaluation)
         destination = Path(destination) if destination else self.root / "results" / split / evaluation
         if destination.exists():
@@ -785,6 +864,7 @@ class Harness:
                     else:
                         traces[f"{relative}/{path.relative_to(trial_dir).as_posix()}"] = sha256(path.read_bytes())
             write_json(staged / "traces.json", traces)
+            spending.copy_ledger(self.root, staged)  # the copy a lost or damaged ledger is restored from
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(staged, destination)
         return destination
@@ -801,10 +881,8 @@ def main(argv=None, root: Path = ROOT) -> int:
             sub.add_argument("--methods", nargs="+", required=True)
             sub.add_argument("--cases", nargs="+", required=True)
             sub.add_argument("--trials", type=int, required=True)
-            sub.add_argument("--budget", type=float, default=BUDGET_USD,
-                             help=f"the Phase 4 budget in USD, at most {BUDGET_USD:.2f}")
     args = parser.parse_args(argv)
-    harness = Harness(root=root, budget=getattr(args, "budget", BUDGET_USD))
+    harness = Harness(root=root)
     try:
         if args.command == "run":
             result = harness.run(args.split, args.evaluation, args.methods, args.cases, args.trials)

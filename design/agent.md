@@ -56,13 +56,14 @@ The model decides what to look at and what it means. Our code decides what it ca
 
 ```
 python scripts/prepare_case.py case-002
-python scripts/investigate.py --bundle DIR --output DIR [--settings FILE] [--prompt FILE] [--env-file FILE] [--show-briefing]
+python scripts/investigate.py --bundle DIR --output DIR [--settings FILE] [--prompt FILE] [--show-briefing]
 python scripts/score_report.py --run DIR --key FILE --bundle DIR
 python scripts/run_cases.py case-001 case-002 case-003 case-004
 ```
 
 - `prepare_case.py` runs `build_case.build`, then the supervisor, then the comparer. About a minute, no model.
-- `investigate.py` exit codes: 0 a report was accepted; 1 the run ended without a report, and the run record says why; 2 inputs refused, nothing sent to the API.
+- `investigate.py` exit codes: 0 a report was accepted; 1 the run ended without a report, and the run record says why, or its settlement could not be written to the spending ledger; 2 inputs refused, or the spending gate refused the run (paid execution off, no ledger, the budget, another process holding the lock), and nothing was sent to the API.
+- Since 4.2 every request goes through `scripts/spending.py`: the switch, the lock, the ledger and the limit per run (`design/evaluation.md`, "Paid runs").
 - `--show-briefing` prints exactly what the model would receive first, then stops without calling the API.
 - The output folder must be new or empty, and outside the bundle.
 
@@ -191,9 +192,9 @@ Statuses: `report_accepted`, `report_rejected`, `no_report`, `budget_exhausted`,
    - 8 tool calls a turn
    - 16,000 output tokens a turn
    - 150,000 tokens of conversation
-   - $2.00 estimated cost a run, checked after each response, so a run can pass it by one turn at most
+   - $2.00 estimated cost a run, enforced before each request by `scripts/spending.py`: a request whose predicted maximum could take the run's estimate past $2 is not sent, and the run ends `budget_exhausted`
 4. At 75% of a limit the model is told to finish. At 100% the run stops with no report.
-5. Each API response reports exact token counts. They go into the trace and the run record, and the cost is computed from them and the prices in the settings file.
+5. Each API response reports exact token counts. They go into the trace and the run record, and the cost is computed from them and the prices in the settings file. That is an estimate: only the Console shows what was billed.
 
 Not built: trimming or summarizing old turns. At Skerry's size a run should stay under about 60,000 tokens of a 1,000,000-token window. A large repository would need it.
 
@@ -202,12 +203,12 @@ Not built: trimming or summarizing old turns. At Skerry's size a run should stay
 - **Reach.** At start the loop lists the regular files in the bundle. A tool accepts a path only if it is on that list. Nothing outside the bundle can be read, however the path is written.
 - **Answer keys.** `evals/` is never in a bundle. The loop also refuses a bundle that contains `answer.json`, `case.json`, `SCORING.md` or an `evals` folder.
   - Limitation: a future case with a later base commit would carry this tooling's own scripts and tests in `before/` and `after/`. The bundle allowlist needs tightening before such a case is added.
-- **Credentials.** The agent is never given the pipeline's credentials file. The API key is read from `.env` by our code and handed only to the SDK. It is in no message, and every output is searched for it before it is written. Skerry's own synthetic tokens are in its docs and source, so the model sees those, as already recorded.
+- **Credentials.** The agent is never given the pipeline's credentials file. The API key is read from `.env` by `scripts/spending.py`, the only code that reads it, and handed only to the SDK client it builds. It is in no message, and every output is searched for it before it is written. Skerry's own synthetic tokens are in its docs and source, so the model sees those, as already recorded.
 - **Untrusted text.** PR text, comments, docs and test output are data. The prompt says so, and tool results are labelled. Whatever a file says, the model has five tools, and none of them writes, runs code or uses the network. The worst an injected instruction can do is produce a wrong report.
 - **Report only.** Nothing edits docs. A human reads the report.
 - **What leaves the machine.** The briefing and the tool results: synthetic Skerry files and our pipeline's output.
 - **Fail safely.** No report in place of an unchecked one.
-- **Portability.** Paths are given at run time, settings and prompt are files, the key comes from a file named at run time, and the only new dependency is the `anthropic` SDK. No Azure code.
+- **Portability.** Paths are given at run time, settings and prompt are files, the key comes from the project's `.env`, and the only new dependency is the `anthropic` SDK. No Azure code.
 
 ## The check
 
@@ -243,7 +244,7 @@ Limits of this check:
 1. **Paid API, model and budget.**
    - Model: `claude-opus-5-5` at high effort. List prices in my reference data: $4 input and $20 output per million tokens. Cheaper and dearer models are one settings line away.
    - Estimated $0.50 to $1.00 a case. That is an estimate from file sizes. The first run replaces it with a measurement.
-   - Caps: $2.00 a run. $25 in total for this milestone: I add it up from the run records and stop to ask before passing it.
+   - Caps: $2.00 a run. $25 in total for this milestone: I add it up from the run records and stop to ask before passing it. (Phase 3. Since 4.2 every paid run is counted by the spending ledger instead: `design/evaluation.md`, "Paid runs".)
    - I run the agent myself while developing, within those caps.
    - I install `anthropic` in `.venv` and pin it.
    - You create an API key at platform.claude.com and put it in `.env` yourself. I never open that file.

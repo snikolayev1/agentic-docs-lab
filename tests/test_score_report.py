@@ -6,7 +6,11 @@ import build_case
 import pytest
 from agent_bundle import citation, good_report, make_bundle
 
+import prepare_case
 import run_cases
+import spending
+import subprocess
+from paid_helpers import enable, make_paid_root
 from score_report import score, score_run
 
 CASE_DIRS = sorted(path for path in build_case.CASES_DIR.iterdir() if path.is_dir())
@@ -267,21 +271,39 @@ def test_each_answer_key_as_a_report_scores_perfectly_on_its_own_case(tmp_path, 
     assert result["precision"]["false_alarms"] == result["precision"]["oversized"] == 0
 
 
-# --- run_cases: the milestone budget and the case-001 / case-004 comparison --------------------------
+# --- run_cases: the spending ledger and the case-001 / case-004 comparison --------------------------
 
 
-def test_spending_is_added_up_from_the_run_records(tmp_path):
-    for name, cost in [("case-001-run1", 0.5), ("case-002-run1", 0.75)]:
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "run.json").write_text(json.dumps({"cost_usd": cost}), encoding="utf-8")
-    (tmp_path / "case-003-run1").mkdir()  # a run that never wrote its record
-    assert run_cases.spent(tmp_path) == pytest.approx(1.25)
-    assert run_cases.spent(tmp_path / "nothing") == 0
+def nothing_may_be_prepared(*arguments, **options):
+    raise AssertionError("nothing may be prepared")
 
 
-def test_a_run_is_not_started_when_it_could_pass_the_milestone_budget():
-    assert run_cases.may_start(spent=22.9, per_run=2.0, total=25.0)
-    assert not run_cases.may_start(spent=23.1, per_run=2.0, total=25.0)
+def test_run_cases_stops_before_preparing_a_case_the_ledger_would_not_admit(tmp_path, monkeypatch, capsys):
+    # The demo's runs count in the same ledger as the evaluations, and may not use the holdout reserve.
+    enable(monkeypatch)
+    paid = make_paid_root(tmp_path / "project", allowance="22.000001")  # $22.000001 + a $2 cap > $24
+    monkeypatch.setattr(run_cases, "ROOT", paid)
+    monkeypatch.setattr(prepare_case, "prepare", nothing_may_be_prepared)
+    assert run_cases.main(["case-001"]) == 1
+    assert "Stopped before case-001" in capsys.readouterr().out
+
+
+def test_run_cases_never_holds_the_spending_lock_while_investigate_runs(tmp_path, monkeypatch):
+    # investigate.py takes the lock for its run: a parent holding it would make every run busy.
+    enable(monkeypatch)
+    paid = make_paid_root(tmp_path / "project")
+    monkeypatch.setattr(run_cases, "ROOT", paid)
+    monkeypatch.setattr(run_cases, "RUNS", paid / "work" / "runs")
+    monkeypatch.setattr(prepare_case, "prepare", lambda case, bundle: None)
+    held = []
+
+    def investigate_stand_in(command, **options):
+        held.append(dict(spending._held))
+        return subprocess.CompletedProcess(command, 2, '{"type": "failed"}\n', "")
+
+    monkeypatch.setattr(run_cases.subprocess, "run", investigate_stand_in)
+    assert run_cases.main(["case-001"]) == 1
+    assert held == [{}]
 
 
 def test_two_reports_are_compared_by_their_docs_locations():
