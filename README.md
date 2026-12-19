@@ -8,9 +8,9 @@ It is an independent personal project, built around a fictional cloud security p
 
 A working prototype, with a measurement framework around it.
 
-- **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current agent has not yet made a real call.
+- **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current agent has made one real run since, its acceptance check.
 - **Built and tested offline:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on all eight development cases.
-- **One real request through the current code:** on 2026-12-19 the one-shot baseline ran once on case-001, through the evaluation harness and the spending gate. The API accepted its structured-output schema, the report passed the report rules, and the estimated cost was $0.12. It is an acceptance check, not a result: it has not been scored.
+- **Acceptance checks through the current code:** on 2026-12-19 the one-shot baseline and the agent each ran once on case-001, through the evaluation harness and the spending gate. The API accepted the one-shot's structured-output schema. The agent investigated in six requests, reusing its earlier context from the prompt cache. Both reports passed the report rules. The estimated costs were $0.12 and $0.23. These are checks that the paid path works, not results: one run each, on a case used during development.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
 - **Not yet:** evaluation results. Paid execution has been on since 2026-12-19, under the spending limits below. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
 
@@ -197,7 +197,7 @@ The report also lists a change that no page documents: a Viewer now gets a 403 f
 
 **6. What still needs a person.** The second finding proposes this sentence: "**Access:** `SecurityReader` or `SecurityAdmin`. Other callers get a 403." That is wrong for callers with no token or an invalid token, who still get a 401, and the comparison shows it. Every quote in the report was real, but a sentence built on them was not quite right, and the automated score didn't catch it either: it measures classification and locations, not the wording of a proposed fix.
 
-Valid citations prove that the evidence exists. They don't prove that a claim, or a proposed sentence, is correct. That is why a person reads every report, why the evaluation includes a human review of evidence, and why any future authoring step will need a person's approval.
+Valid citations prove that the evidence exists. They don't prove that a claim, or a proposed sentence, is correct. A citation can even resolve while its quote shows nothing that supports the claim: the check confirms that the quoted text lies within the cited lines, not that it carries the support. The agent's acceptance check quoted `"identity": "Viewer",` from a comparison row whose counts were on the neighboring lines. That is why a person reads every report, why the evaluation includes a human review of evidence, and why any future authoring step will need a person's approval.
 
 **The same patch with a vague description.** case-004 applies the identical patch with the description "Update access handling for findings." Its comparison is byte-identical to case-001's, because the comparer never reads the PR. The agent found the same three documentation problems, classified the change `needs_clarification`, asked what was intended, and proposed no fixes. An access restriction counts as intended only when the author says so.
 
@@ -448,12 +448,12 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 - **The freeze check covers what it can compare.** Before a holdout trial it compares the hashed files, the locked packages, Python and each method's settings with the frozen evaluation, and lists every file changed since the frozen commit. The served model has no dated version to pin, so a change on the provider's side is outside it.
 - **Holdout answer keys are protected by procedure.** They stay outside the repository until the holdout evaluation is complete, and Git ignores them so that one is not committed by accident. The harness does not yet refuse a holdout run while a key is present.
 - **The spending ledger covers one clone,** and limits the estimate, not the bill. A ledger cut short exactly at an entry boundary still reads as whole, and only an exported copy shows the difference. Ambiguous reconciles can count a run twice, never zero times. Durability through a power cut is untested.
-- **Little has run against the real API since Phase 3.** One request: the one-shot baseline's acceptance check on case-001, through the harness and the spending gate. The current agent, the gate's recovery paths and the harness at the scale of an evaluation are tested only with stand-ins.
+- **Little has run against the real API since Phase 3.** Two acceptance checks on case-001, one for each model method, through the harness and the spending gate. The gate's recovery paths and the harness at the scale of an evaluation are tested only with stand-ins.
 - **The full suite has run only on Windows.** On Linux, only the spending tests have run, in CI. Nothing has run in a container yet.
 
 ## Roadmap
 
-**In progress: Phase 4, an evaluated version.** The agent is compared with the two baselines under the rules in [Evaluation](#evaluation). The baselines, the harness, the spending safeguards and all eight development cases are built, and paid execution is on. Next come one acceptance check of the agent and then the development evaluation, and its results will replace the demonstration figures above.
+**In progress: Phase 4, an evaluated version.** The agent is compared with the two baselines under the rules in [Evaluation](#evaluation). The baselines, the harness, the spending safeguards and all eight development cases are built, and paid execution is on. The agent's acceptance check has passed. Next comes the development evaluation, and its results will replace the demonstration figures above.
 
 **Next**
 - The development evaluation, at most one tuning round and a freeze. Then holdout cases, written after the freeze and run once.
