@@ -2,22 +2,22 @@
 
 Agentic Docs Lab finds the documentation that a software change has made wrong, and shows the evidence for every finding. Code runs the product before and after the change and compares what each version does. An AI agent then works through that evidence, decides which pages are affected, and quotes both the documentation and the observed behavior that contradicts it. Code checks every quote before a report is accepted, and a person decides what to do with it.
 
-The product under investigation is the Skerry Findings API, a small fictional cloud security service built for this project. A few lines of authorization code there can make a permissions table, an endpoint reference and a quickstart example wrong at the same time.
+It is an independent personal project, built around a fictional cloud security product with synthetic data. The product, the Skerry Findings API, is small, but a few lines of its authorization code can make a permissions table, an endpoint reference and a quickstart example wrong at the same time. Authentication is simulated, and nothing here is production software.
 
-**At a glance**
-- **Architecture:** evidence collection in code, with no model. Then an agent loop on the Claude API with read-only tools, reports checked by code, and a human reviewer.
-- **Working today:** the whole workflow runs end to end. It has been demonstrated once on each of four development cases. Scoring, an evaluation harness, paid-run safeguards and a deterministic baseline are built and tested offline.
+## Status
+
+A working prototype, with a measurement framework around it.
+
+- **Demonstrated with real API calls:** the whole workflow, from a code change to a checked report, once on each of four development cases, in Phase 3. The agent's briefing and limits have changed since, and every API call now goes through the spending gate. The current version has not yet made a real call.
+- **Built and tested offline, never run against the real API:** scoring, the evaluation harness, the paid-run safeguards, and two baselines to compare the agent with: fixed rules with no model, and one model call with no tools. Their tests replace the Claude API with stand-ins. The deterministic baseline needs no API, and has run on the four development cases.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
-- **In progress:** Phase 4 compares the agent with two baselines under rules fixed in advance. Its paid-run safeguards (Milestone 4.2) are merged and pass their tests on Windows and Linux, and the first baseline, fixed rules with no model (Milestone 4.3), is built. Paid execution is still disabled in code, and turning it on is a separate, deliberate step.
-
-This is an independent learning and portfolio project. All data is synthetic, authentication is simulated, and nothing here is production software.
+- **Not yet:** evaluation results. Paid execution is off in the code, and turning it on is a separate, deliberate step. Documentation authoring, QA, GitHub delivery and cloud deployment are future directions.
 
 ## Contents
 
 - [The problem](#the-problem)
 - [How it works](#how-it-works)
 - [Engineering decisions](#engineering-decisions)
-- [Status](#status)
 - [Example: a permission change, end to end](#example-a-permission-change-end-to-end)
 - [Technology](#technology)
 - [Getting started](#getting-started)
@@ -49,7 +49,7 @@ Source-grounded investigation keeps three things apart:
 
 A finding is accepted only if it quotes both the documentation and the product evidence that contradicts it. When the evidence can't settle whether a change was intended, the right output is a question for a person, not a fix.
 
-The research question for Phase 4 is whether an agent that investigates this evidence does better than conventional automation, and better than a single model call working from the same case.
+Phase 4 asks two questions. Does an agent that can investigate product evidence using tools outperform a single model call working from a predefined selection of evidence? And where does it add value over conventional automation?
 
 ## How it works
 
@@ -102,6 +102,7 @@ The PR description goes into the bundle but never into the comparer, so the evid
 | Comparer | `scripts/compare_runs.py` | Groups the differences in status codes, response bodies, state changes and OpenAPI, and records what was not examined. It never reads the PR description |
 | Coverage | `scripts/changed_coverage.py` | Records which changed source lines ran while the versions were observed, using Python's `sys.monitoring` |
 | Agent | `scripts/investigate.py`, `scripts/bundle_tools.py`, `agent/` | A tool-use loop on the Claude API. The model gets a briefing built by code and four read-only tools: search files, read a file, fetch a behavior group, fetch an observation. A fifth tool submits the report |
+| Baselines | `scripts/baseline_deterministic.py`, `scripts/baseline_oneshot.py`, `agent/oneshot_prompt.md` | What the agent is compared with: fixed rules with no model, and one Claude call with no tools that answers from a fixed selection of the evidence |
 | Report rules | `scripts/report_rules.py`, `scripts/drift_schema.py` | Check a submitted report before it is accepted: the schema, every citation, and the rules for its classification |
 | Scoring | `scripts/score_report.py`, `scripts/aggregate_scores.py`, `evals/SCORING.md` | Score reports against answer keys, by rules written before any method was built |
 | Evaluation harness | `scripts/run_eval.py` | Runs methods × cases × trials reproducibly, then scores, verifies and exports the results |
@@ -121,30 +122,6 @@ How each stage works, and what it may and may not claim, is in the design docume
 - **Measure before claiming.** A working demonstration is not an accuracy result. Phase 4 compares the agent with two baselines under rules fixed in advance.
 - **Fail closed on money.** No paid request is sent until its reservation is on disk, and anything uncertain counts at its maximum: a crash, a request with no answer, a damaged ledger. The [spending gate](#spending-safeguards) refuses to guess in the cheap direction.
 - **Built to move, not yet moved.** Every stage reads and writes files named on the command line, settings live in files, and credentials are supplied at run time, so stages can later run as separate jobs or containers. There are no cloud dependencies yet, and nothing has yet run in a container.
-
-## Status
-
-| Capability | Status |
-|---|---|
-| Skerry Findings API, its documentation, OpenAPI document and docs checks | Implemented and tested |
-| Four development drift cases | Implemented and tested |
-| Evidence pipeline: case builder, planner, runner, supervisor, comparer, changed-line coverage | Implemented and tested |
-| Investigation agent and report rules | Implemented and tested; demonstrated in one real run per development case |
-| Scoring | Implemented and tested |
-| Evaluation harness (Milestone 4.1) | Implemented and tested with stand-in model clients. No evaluation has run yet |
-| Paid-run safeguards (Milestone 4.2) | Implemented and tested offline, merged in PR #14. Paid execution is disabled in code until it is deliberately turned on |
-| Linux CI for the spending tests | Implemented: runs on every pull request and every push to `main`. All 151 spending tests passed on Linux for the merge of PR #14 |
-| Deterministic baseline (Milestone 4.3) | Implemented and tested offline. Run on the four development cases, whose outputs have not been scored yet |
-| One-shot baseline | Planned (Milestone 4.4) |
-| Evaluation cases 005–008 and the holdout cases | Planned |
-| Evaluation results | None yet |
-| Documentation authoring, QA, GitHub delivery, cloud deployment | Not started. See [Roadmap](#roadmap) |
-
-- **Implemented and tested:** the code exists and its automated tests pass. The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,120 passed and 1 skipped. The skipped test needs permission to create symbolic links.
-- **Demonstrated:** it ran for real at least once. That says nothing about accuracy.
-- **Planned:** designed or scheduled, with no code yet.
-
-**How Milestone 4.2 was reviewed.** An independent review approved its architecture and reproduced four defects in the ledger's recovery commands. Each one could lower recorded spending, or let a run start again, after damage or an interrupted recovery. All four were fixed with regression tests before the merge, and the fixes passed on Windows and in Linux CI. The [implementation log](IMPLEMENTATION_LOG.md) records the defects and the fixes.
 
 ## Example: a permission change, end to end
 
@@ -241,7 +218,7 @@ A report may propose documentation fixes only for `intended_change`. For a possi
 | Python 3.13 | Everything: the API, the pipeline, the agent loop, the harness. The comparer and the coverage check use only the standard library, with `sys.monitoring` for line coverage. The spending gate uses `msvcrt` and `fcntl` for its lock and `decimal` for money |
 | FastAPI, Pydantic, Uvicorn | The Skerry Findings API, its schemas and its local server |
 | httpx2 | The HTTP library under FastAPI's test client, which the tests and the runner use to call each version in process. The Anthropic SDK uses it too |
-| Anthropic Python SDK 2.22 | The agent's calls to the Claude API, with Claude Opus 5.5 (`claude-opus-5-5`) at high effort. Every call goes through the spending gate, with the SDK's automatic retries turned off |
+| Anthropic Python SDK 2.22 | The calls to the Claude API by the agent and the one-shot baseline, with Claude Opus 5.5 (`claude-opus-5-5`) at high effort. The one-shot baseline uses structured output. Every call goes through the spending gate, with the SDK's automatic retries turned off |
 | pytest | The test suite, including the docs checks and the failure-injection tests |
 | openapi-spec-validator | Validating the committed OpenAPI document |
 | Git | Exporting each case's product files from a pinned commit (`git archive`) |
@@ -294,7 +271,9 @@ The first returns `{"status":"ok"}`, and the second returns the two critical fin
 
 The tests make no paid calls. Stand-ins replace the Claude API, and a guard makes any real HTTP request through the SDK's transport fail.
 
-### Prepare a case, and see what the agent would receive
+The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,154 passed and 1 skipped. The skipped test needs permission to create symbolic links. The spending tests also run on Linux in GitHub Actions, on every pull request and every push to `main`.
+
+### Prepare a case, and see what the models would receive
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\prepare_case.py case-001
@@ -313,6 +292,14 @@ To print the agent's first message, the briefing that code assembles from the bu
 ```
 
 It stops after printing the briefing. It makes no API call and creates nothing, not even the output folder.
+
+To print the one-shot baseline's whole message: the same briefing, plus the PR text, the documentation, the changed source and the records of the failing tests, all with numbered lines:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\baseline_oneshot.py --bundle work\case-001 --show-context
+```
+
+It makes no API call either. Paid runs of the one-shot baseline go only through the evaluation harness, behind the spending gate.
 
 ### Run the deterministic baseline on a prepared case
 
@@ -342,13 +329,7 @@ Refused: paid execution is off (PAID_EXECUTION in scripts/spending.py), so nothi
 
 `.\.venv\Scripts\python.exe scripts\spending.py status` shows the state of the spending gate without changing anything. The only file it creates is an empty lock file under `.git\`.
 
-Turning paid runs on is a deliberate step by the owner:
-- a commit that sets `PAID_EXECUTION` and records a decision about a spend limit on the provider's side
-- creating the ledger, once, with `spending.py init`
-- a recorded check of the price table against the provider's published prices
-- an API key in a `.env` file created from `.env.example`. Git ignores that file. Never set the key as a user or system environment variable
-
-The procedure, the recovery commands and what they guarantee are in [design/evaluation.md](design/evaluation.md#paid-runs-42), under "Paid runs".
+Turning paid runs on is a deliberate step by the owner. First, while the code still refuses: a decision about a spend limit on the provider's side, the API key in a `.env` file created from `.env.example` (Git ignores it; never set it as a user or system environment variable), a ledger created once, and a recorded check of the price table. Last, a commit that sets `PAID_EXECUTION`. The steps, the recovery commands and what they guarantee are in [design/evaluation.md](design/evaluation.md#paid-runs-42), under "Paid runs".
 
 ## Evaluation
 
@@ -359,14 +340,14 @@ Phase 4 asks where the agent adds value. The rules were fixed before any results
 | Method | What it is |
 |---|---|
 | Deterministic baseline | Fixed rules over the comparison, the coverage record, the PR text and the docs. No model. It reports locations and a classification, and proposes no fixes. Its rules and limits are in [design/evaluation.md](design/evaluation.md#the-deterministic-baseline-43) |
-| One-shot baseline | One Claude call with no tools and structured output, using the same model and effort as the agent |
+| One-shot baseline | One Claude call with no tools and structured output, with the agent's model, effort and limits. It answers once, with no feedback. Its context and limits are in [design/evaluation.md](design/evaluation.md#the-one-shot-baseline-44) |
 | Investigation agent | The tool-using loop described above, with its report rules and limits |
 
 All three start from the same prepared bundle. A bundle never holds an answer key, scoring material or credential, and code refuses one that does. The two model methods get information differently:
 - The agent chooses what to read, through its tools.
-- The one-shot baseline gets a fixed selection that code makes: the briefing, the documentation, the changed source and the failing tests. Every byte of it is recorded.
+- The one-shot baseline gets a fixed selection that code makes: the briefing, the PR text, the documentation, the changed source and the failing tests, with numbered lines. Every byte of it is recorded.
 
-So the comparison is between complete workflows under their stated inputs, not a test of reasoning on identical information.
+So the comparison is between complete workflows under their stated inputs, not a test of reasoning on identical information. The agent can reach more evidence, and gets feedback and three attempts where the one-shot baseline gets one, so a difference in results cannot be attributed solely to agentic reasoning.
 
 **Cases**
 
@@ -402,7 +383,7 @@ They are never combined into one score. A method that finds every location but r
 
 ### Preliminary results
 
-No evaluation results exist yet. They will be added here after Milestones 4.5 and 4.6, with development and holdout results in separate tables, each linked to its committed export under `results/`.
+No evaluation results exist yet. They will be added here after the development and holdout evaluations, with development and holdout results in separate tables, each linked to its committed export under `results/`.
 
 **Phase 3 demonstration, not an evaluation.** Before Phase 4, the agent ran once on each development case:
 
@@ -439,14 +420,14 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 ### Untrusted input
 
 - PR descriptions, code comments, documentation and test output are treated as data, never as instructions. The briefing and the prompt both label them that way.
-- The model has four read-only tools and one that submits its report. None of them writes files, runs code or uses the network, and each accepts only paths on the bundle's file list. So an injected instruction has no tool through which to act, and the expected worst case is a wrong or misleading report, which a person reads. This is a property of the design, not a measured result. Case 005 will test it.
+- The model has four read-only tools and one that submits its report. None of them writes files, runs code or uses the network, and each accepts only paths on the bundle's file list. The one-shot baseline has no tools at all. So an injected instruction has no tool through which to act, and the expected worst case is a wrong or misleading report, which a person reads. This is a property of the design, not a measured result. Case 005 will test it.
 - Nothing edits the documentation. A report is a recommendation.
 
 ### Secrets
 
 - Skerry's tokens are public, synthetic strings for its simulated authentication.
 - Request plans and observations name identities and never hold tokens. The supervisor passes credentials to the runner separately.
-- The Claude API key exists only in a `.env` file that Git ignores. `scripts/spending.py` is the only code that reads it, and a test checks every script for other readers. The agent checks its outputs for the key before writing them. If the key appears in what the model wrote or was shown, only the run record is kept.
+- The Claude API key exists only in a `.env` file that Git ignores. `scripts/spending.py` is the only code that reads it, and a test checks every script for other readers. Both model methods check their outputs for the key before writing them. If the key appears in what the model wrote or was shown, only the run record is kept.
 - Answer keys and scoring material never enter a bundle, and the agent refuses a bundle that contains them.
 
 ### Spending safeguards
@@ -476,26 +457,20 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 - **The freeze check is only partial.** It confirms that the freeze tag is in the history of the commit being run, but not that nothing frozen changed after the tag.
 - **Holdout answer keys are protected by procedure.** They stay outside the repository until the holdout evaluation is complete, and Git ignores them so that one is not committed by accident. The harness does not yet refuse a holdout run while a key is present.
 - **The spending ledger covers one clone,** and limits the estimate, not the bill. A ledger cut short exactly at an entry boundary still reads as whole, and only an exported copy shows the difference. Ambiguous reconciles can count a run twice, never zero times. Durability through a power cut is untested.
+- **Nothing since Phase 3 has been checked against the real API.** The spending gate, the current agent and the one-shot baseline, including its structured-output schema, are tested only with stand-ins. The first paid run will be the first real check.
 - **The full suite has run only on Windows.** On Linux, only the spending tests have run, in CI. Nothing has run in a container yet.
 
 ## Roadmap
 
-**Phase 4: evaluated v1 (in progress)**
-1. Activate paid runs, now that Milestone 4.2 is merged: decide on a spend limit on the provider's side, check the price table, turn paid execution on in a commit of its own, make one smoke run, and compare its estimate with the provider's console.
-2. Cases 005–008.
-3. Milestone 4.4, the one-shot baseline. Milestone 4.3, the deterministic baseline, is built.
-4. Milestone 4.5: the development evaluation, at most one tuning round, and the freeze.
-5. Milestone 4.6: the holdouts, run once.
-6. Milestone 4.7: a report regenerated from committed records, including a human review of evidence.
+**In progress: Phase 4, an evaluated version.** The agent is compared with the two baselines under the rules in [Evaluation](#evaluation). The baselines, the harness and the spending safeguards are built. The evaluation starts once paid execution is turned on, and its results will replace the demonstration figures above.
 
-**Phase 5: CI and pull request integration.** Report-only at first. Before it starts, three things are needed:
-- a real sandbox for any code that comes from a case: no secrets, no network, restricted file access and resource limits
-- case builds that work in CI, whose checkouts are shallow by default
-- confirmation that the GitHub plan supports approval-gated secrets and required reviewers
+**Next**
+- More development cases: planted prompt injection, an intended change that no page documents, conflicting evidence, and a behavior change in code the observation never reaches.
+- The development evaluation, at most one tuning round and a freeze. Then holdout cases, written after the freeze and run once.
+- A report regenerated from committed records, including a human review of the evidence.
+- Phase 5, CI and pull request integration, report-only at first. Case code must first run in a real sandbox.
 
-**Phase 6: portfolio and maintenance.** Reproducible published results, a publication review and a license.
-
-**Longer term: direction, not yet designed or approved**
+**Future directions: not yet designed or approved**
 - **Documentation authoring:** drafting documentation changes from findings that a person has approved.
 - **QA:** checking drafted changes before a person reviews them, starting from the existing docs checks.
 - **GitHub delivery:** draft pull requests that a person reviews and merges. No automatic merge and no unsupervised publication. The analysis of untrusted text stays apart from any job that holds write access or secrets.
@@ -509,9 +484,9 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 src/skerry/            The Skerry Findings API
 docs/                  Its documentation: quickstart, authentication, API reference, roles and permissions
 openapi/openapi.json   Its committed OpenAPI document
-scripts/               Case builder, evidence pipeline, agent, deterministic baseline, report rules, scoring,
+scripts/               Case builder, evidence pipeline, agent, both baselines, report rules, scoring,
                        evaluation harness, spending gate and docs checks
-agent/                 The agent's system prompt and settings
+agent/                 The prompts of the agent and the one-shot baseline, and their shared settings
 evals/cases/           Development cases: base commit, patch, PR description, answer key
 evals/holdout/         Reserved for holdout cases, written after the freeze. Their keys stay out of Git until
                        the holdout evaluation is complete
@@ -533,8 +508,6 @@ work/                  Generated bundles, runs and evaluations (Git ignores this
 - [evals/SCORING.md](evals/SCORING.md): the scoring rules.
 - [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md): the project's history, including what failed.
 
-## About this project
+## License
 
-Agentic Docs Lab is an independent personal project for learning and for a portfolio. It is not affiliated with or endorsed by any company. The product, its data, the cases and the tokens in the repository are synthetic.
-
-License: not yet chosen.
+No license has been chosen yet.

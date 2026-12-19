@@ -4,7 +4,7 @@ Approved by the owner on 2026-12-18, with the seven clarifications below. The me
 
 ## Question
 
-Where does the investigation agent add value over capable conventional automation, and over a single model call with the same information? We answer it with three methods on the same bundles, repeated trials, development and holdout cases kept apart, and measures that are never combined into one score.
+Does an agent that can investigate product evidence using tools outperform a single model call working from a predefined selection of evidence? And where does it add value over capable conventional automation? We answer both with three methods on the same bundles, repeated trials, development and holdout cases kept apart, and measures that are never combined into one score.
 
 ## Owner's clarifications
 
@@ -32,7 +32,7 @@ Budget: $40 for the paid runs of Phase 4, counted from the day paid execution is
 | Method | What it is | Fixes |
 |---|---|---|
 | Deterministic baseline | Rules over `comparison.json`, `test-results.json`, the PR text and the docs. No model | None. It reports locations and a classification |
-| One-shot baseline | One Claude call with no tools, using structured output. Same model and effort as the agent | As the model writes them |
+| One-shot baseline | One Claude call with no tools, using structured output. Same model, effort, output limit and cap per run as the agent | As the model writes them |
 | Investigation agent | The Phase 3 loop, with its tools, report rules and limits | As the model writes them |
 
 All three write the `Report` schema and are scored by the same code.
@@ -44,19 +44,21 @@ Every method starts from the same prepared bundle, the output of `scripts/prepar
 | Information | Deterministic | One-shot | Agent |
 |---|---|---|---|
 | `pr.md` | Full text | Full text, in the context | Full text, in the briefing |
-| `change.diff` | Full text | Full text | In the briefing when under 12 KB. Otherwise its file list, and `read_file` |
+| `change.diff` | Full text | Full text, numbered: in the briefing when under 12 KB, otherwise as a file in the context | In the briefing when under 12 KB. Otherwise its file list, and `read_file` |
 | Comparison summary | Reads `comparison.json` itself | The same briefing as the agent | The briefing |
 | Full `comparison.json` | Yes | No, only the briefing's summary | On request, through `read_file` and the group tools |
 | Observations in `observe/` | Through `comparison.json`: it quotes the lines the comparison points to | No | On request, through `get_behavior_group` and `get_observation` |
 | `after/docs` | All files | All files, in the context | On request, through `read_file` and `search_files` |
 | `after/src` | No | The files the diff changes, in the context | On request |
 | `before/` and tests | No | No | On request |
-| `test-results.json` | Allowed. Its rules do not use it | The failing tests, in full | The briefing's summary, then on request |
+| `test-results.json` | Allowed. Its rules do not use it | The briefing's summary, and the records of the tests that did not pass, numbered | The briefing's summary, then on request |
 | `coverage.json`: which changed lines ran | Reads it itself | The same briefing section as the agent | The briefing, then on request |
 | `observe/<version>/lines.json`: every line that ran | Through `coverage.json` | No | On request, through `read_file` |
 | Answer keys, `SCORING.md`, credentials, the log | Never | Never | Never |
 
-The two model methods differ in how they get information, not in what they may get. The agent chooses what to read. The one-shot baseline gets a fixed selection chosen by code. Every byte of its context is recorded, so the selection can be checked.
+The two model methods differ in how they get information and in how much of it they can reach. The agent chooses what to read, from everything in its column. The one-shot baseline gets a fixed selection chosen by code, and every byte of it is recorded, so the selection can be checked. The comparison is between the two workflows under these inputs, not a test of reasoning on identical information.
+
+**What a difference can and cannot show.** The agent can reach evidence the one-shot baseline never sees, and it gets feedback and three attempts where the baseline gets one. So a difference in results cannot be attributed solely to agentic reasoning: it may come from the evidence each method could reach, from the feedback, or from the reasoning. The results are reported as a comparison of the two workflows, and any claim about why one did better is labelled as interpretation.
 
 ## The deterministic baseline (4.3)
 
@@ -82,6 +84,37 @@ Its findings are `confirmed`, with the observation lines that `comparison.json` 
 - It does not read the source, the tests, `test-results.json` or `before/`.
 
 **How it was built.** Test-first on the hand-made shop bundle and variants of it: 37 tests, and 18 broken copies, each caught. The rules were written with the four development PR texts and comparisons in view, never their answer keys. Its outputs on those four cases were read but not scored: scoring belongs to Milestone 4.5.
+
+## The one-shot baseline (4.4)
+
+`scripts/baseline_oneshot.py` answers the second comparison: what does one model call conclude from a fixed selection of the evidence, chosen by code? It uses the agent's settings (`agent/settings.json`): the same model, effort, output limit of 16,000 tokens and $2 cap per run. Its prompt is `agent/oneshot_prompt.md`, the agent's prompt adapted to one answer with no tools. The classification, finding and citation rules are the same.
+
+**The context.** One message, built only from the bundle, so the same bundle gives the same bytes:
+- the agent's briefing, without its list of files to read with tools. A diff too long for the briefing is given in full below instead
+- `pr.md`, every file in `after/docs`, and the after version of each source file the diff changes
+- the records in `test-results.json` of the tests that did not pass
+
+Every file has numbered lines, as `read_file` numbers them, so a quote can be cited. It never sees `before/`, the tests' source, other source files, the raw observations or `comparison.json` itself. The briefing still names the agent's tools and `comparison.json` line spans; the prompt says these are material it cannot see.
+
+**The request.** One call, no tools, structured output: `output_config.format` is a JSON schema of the `Report` model. Every object in it is strict, and it uses no keyword that structured output does not support, so length limits are checked when the answer is read. The request has no cache breakpoint, because nothing is reused.
+
+**Recorded.** `context.md` is the message and `request.json` the whole request, exactly as passed to the client. `run.json` holds their hashes, the prompt's and the schema's, the list of bundle files the context was built from, the token counts, the estimated cost and the predicted maximum. `response.json` keeps the answer, with thinking blocks recorded by type only.
+
+**Outcomes**
+- The answer is read from its first text block and validated against `Report`. A valid report is `report_accepted`, written as `report.json` and `report.md`. It is not checked against the report rules when written: it gets one attempt and no feedback. The harness scores it with `check_rules`, so its rule problems count.
+- Not JSON, or not a valid report: `report_rejected`, with the problems.
+- `refusal`: `refused`. `max_tokens`: `turn_too_long`. Any other stop reason: `api_error`.
+- The gate refuses the request before sending: `budget_exhausted`, with nothing sent. A failure after the request may have been sent: `api_error`, and the harness treats it as `uncertain`, never retried.
+- An invalid investigation is refused before anything is built or sent. The key, or any secret, in the outputs makes the run `invalid`, and only `run.json` is written. No output names the bundle's folder or the home folder.
+
+**The command line sends nothing.** `baseline_oneshot.py --bundle <bundle> --show-context` prints the message. Without `--show-context` it points to the harness and exits 2. The only paid path is `run_eval.py run --methods oneshot`, behind the spending gate.
+
+**Its limits**
+- It sees a fixed selection. It cannot read a file it is not given, check a hunch or fetch an observation.
+- One answer. A report that breaks the rules stays broken, where the agent gets the problems back and two more attempts.
+- On the four development bundles its context is about 31,000 characters. A larger product could make the selection too big for one call; nothing here trims it.
+
+**How it was built.** Test-first on the hand-made shop bundle, with a scripted stand-in for the client and the real spending gate in a test folder: 31 baseline tests, 3 harness tests and the prompt test. 46 broken copies, each caught. `--show-context` was checked on freshly prepared development bundles: the failing test records and the line numbers match the files. No real call has been made: that needs paid execution on ("Turning paid execution on", under "Paid runs").
 
 ## Cases
 
@@ -249,7 +282,7 @@ What a paid trial cost is counted by the spending ledger, not by its status ("Pa
 **Methods**
 - A method writes the agent's `run.json` shape, and `report.json` if it has a report. The agent is wired in.
 - `deterministic` runs `scripts/baseline_deterministic.py`. It is unpaid, so it runs while paid execution is off, and its rules' hash is in the manifest.
-- `oneshot` is refused by name until 4.4.
+- `oneshot` runs `scripts/baseline_oneshot.py`. It is paid, so, like the agent, it is refused while paid execution is off, before anything of it is read. Its prompt and script are among the hashed files, and its schema's hash is in the method configuration.
 - Methods whose reports were not checked when accepted are scored with `check_rules`. That covers the one-shot baseline, and the deterministic baseline too.
 
 **`observe/` hardening.** In `observe/`, `read_file` opens only:
@@ -263,7 +296,7 @@ The planned runs stay readable because they are legitimate evidence. Three of th
 
 ## Paid runs (4.2)
 
-Every request to the Claude API goes through `scripts/spending.py`, whichever script makes it: the harness's agent method, `investigate.py` or `run_cases.py`. It is the only code that reads the key or builds an API client.
+Every request to the Claude API goes through `scripts/spending.py`, whichever script makes it: the harness's agent and one-shot methods, `investigate.py` or `run_cases.py`. It is the only code that reads the key or builds an API client.
 
 **Terms.** Kept apart in the code, the ledger and these documents:
 - *Predicted maximum*: the most a request could cost, worked out before it is sent.
@@ -296,6 +329,15 @@ Every request to the Claude API goes through `scripts/spending.py`, whichever sc
 **The limit per run.** Before each request, code bounds how many input tokens it can hold: from the bytes of the request and the token counts of the last answer, plus a 1,000-token allowance. The predicted maximum is that bound at the dearest input price, plus `max_tokens` at the output price. A request is not sent if its predicted maximum could take the run's estimate past $2. A request must set `max_tokens` to at most 16,000, and the client never retries on its own.
 
 Each answer is checked against its prediction and the price table: its token counts and cost, the model that answered, and any feature the price table does not cover. A mismatch stops the run and flags it. No paid run starts until the owner compares the run with the Console and records a review.
+
+**Turning paid execution on.** Each step is the owner's. Everything that can be prepared while the code still refuses comes first, so the switch is the last change before a paid run. Neither `init` nor `check-prices` needs the switch or the key.
+1. In the Console, decide on a spend limit on Anthropic's side, and create the key where that limit applies. Put the key in a `.env` file created from `.env.example`. Git ignores it. Never set it as a user or system environment variable, and never paste it into a chat.
+2. `spending.py init`, once, to create the ledger.
+3. `spending.py check-prices`, to record a check of the price table against the provider's published prices. It must be repeated after 30 days.
+4. `spending.py status`: the ledger is present, the prices are checked, and admission still says paid execution is off.
+5. A commit of its own, through a pull request: `PAID_EXECUTION = True`, the decision from step 1 in `PROVIDER_LIMIT_DECISION`, and the matching line of `test_the_committed_policy_is_off_and_exact`, the test that guards the committed switch. No other test depends on the committed value.
+6. After the merge, `spending.py status` says a run would be admitted.
+7. One run, the acceptance check of Milestone 4.4: `run_eval.py run --split development --evaluation <name> --methods oneshot --cases case-001 --trials 1`. Read its `context.md`, `request.json`, `response.json` and report, and compare its estimated cost with the Console. Milestone 4.5 waits until that response has been reviewed.
 
 **Recovery commands**, as `python scripts/spending.py <command>`:
 - `status` reads only, and says whether a run would be admitted

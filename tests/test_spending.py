@@ -89,6 +89,8 @@ def fail(what):
 
 
 def test_the_committed_policy_is_off_and_exact():
+    # The guard on the committed switch. The owner's activation commit changes this line with the two constants;
+    # every other test sets the switch it needs, so that commit changes nothing else.
     assert spending.PAID_EXECUTION is False and spending.PROVIDER_LIMIT_DECISION == ""
     assert (spending.PROJECT_BUDGET_USD, spending.HOLDOUT_RESERVE_USD, spending.RUN_LIMIT_USD) == (
         Decimal("40.00"), Decimal("16.00"), Decimal("2.00"))
@@ -112,6 +114,7 @@ def test_a_paid_run_needs_the_switch_and_the_provider_decision(paid, monkeypatch
 
 
 def test_investigate_refuses_before_the_key_or_the_lock_while_paid_execution_is_off(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)
     bundle = make_bundle(tmp_path / "bundle")
     root = bare_root(tmp_path)
     (root / ".env").write_text(f"{spending.KEY_NAME}={KEY}\n", encoding="utf-8")
@@ -125,6 +128,7 @@ def test_run_cases_refuses_before_preparing_anything_while_paid_execution_is_off
     import prepare_case
     import run_cases
 
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)
     monkeypatch.setattr(prepare_case, "prepare", fail("nothing may be prepared"))
     monkeypatch.setattr(spending, "_read_key", fail("the key must not be read"))
     monkeypatch.setattr(spending, "locked", fail("the lock must not be taken"))
@@ -1000,6 +1004,7 @@ def command(root, capsys, *argv) -> tuple[int, dict]:
 
 
 def test_activation_runs_from_the_command_line_and_each_option_reaches_its_field(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)  # the steps before activation
     root = bare_root(tmp_path)
     (root / "agent").mkdir()
     (root / "agent" / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")

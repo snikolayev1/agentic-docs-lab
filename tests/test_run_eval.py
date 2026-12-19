@@ -195,11 +195,52 @@ def test_git_ignores_holdout_answer_keys_but_not_development_keys():
     assert not ignored("evals/holdout/holdout-001/case.json")
 
 
-def test_the_oneshot_method_is_refused_by_name_until_milestone_4_4(project):
-    h = Harness(root=project, prepare=Prepared())
-    with pytest.raises(Refused, match="4.4"):
-        h.run("development", "dev-1", ["oneshot"], ["case-001"], 1)
+def test_no_method_is_still_planned_and_an_unknown_name_is_refused(project):
+    assert run_eval.PLANNED == {}
+    with pytest.raises(Refused, match="unknown method"):
+        Harness(root=project, prepare=Prepared()).run("development", "dev-1", ["twoshot"], ["case-001"], 1)
     assert not evaluation_dir(project).exists()
+
+
+def test_the_oneshot_method_is_refused_while_paid_execution_is_off_before_anything_of_it_is_read(project, monkeypatch):
+    monkeypatch.setattr(spending, "PAID_EXECUTION", False)
+    monkeypatch.setattr(run_eval, "oneshot_method", lambda *a, **k: pytest.fail("the method was built"))
+    with pytest.raises(Refused, match="PAID_EXECUTION"):
+        Harness(root=project, prepare=Prepared()).run("development", "dev-1", ["oneshot"], ["case-001"], 1)
+    assert not evaluation_dir(project).exists()
+
+
+def test_the_oneshot_method_runs_one_call_through_the_gate_and_is_scored_with_the_rules(project):
+    import baseline_oneshot
+    from test_baseline_oneshot import answer as oneshot_answer
+
+    clients = []
+
+    def client():
+        clients.append(FakeClient(oneshot_answer()))
+        return clients[-1]
+
+    method = run_eval.oneshot_method(project, client=client)
+    assert method.paid and method.check_rules is True and method.max_cost_usd == 2.0
+    assert method.settings == json.loads((project / "agent" / "settings.json").read_text(encoding="utf-8"))
+    assert method.config["client"]["max_retries"] == 0 and method.config["model"] == "claude-opus-5-5"
+    assert method.config["schema_sha256"] == baseline_oneshot.schema_sha256()
+    assert method.config["prompt_sha256"] == run_eval.sha256((project / "agent" / "oneshot_prompt.md").read_bytes())
+    h = Harness(root=project, methods={"oneshot": method}, prepare=Prepared())
+    assert h.run("development", "dev-1", ["oneshot"], ["case-001"], 1)["status"] == "finished"
+    folder = evaluation_dir(project)
+    trial_dir = folder / "trials" / "oneshot" / "case-001" / "trial-1"
+    run = json.loads((trial_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["status"] == "report_accepted" and len(clients) == 1 and len(clients[0].calls) == 1
+    assert json.loads((trial_dir / "request.json").read_text(encoding="utf-8")) == clients[0].calls[0]
+    settle = ledger_entries(project)[-1]
+    assert settle["event"] == "settle" and trial_record(project, method="oneshot")["ledger"]["settle_seq"] == settle["seq"]
+    assert Decimal(str(run["cost_usd"])) == Decimal(settle["estimated_cost_usd"]).quantize(Decimal("0.000001"))
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert "agent/oneshot_prompt.md" in manifest["files"] and "scripts/baseline_oneshot.py" in manifest["files"]
+    assert manifest["methods"]["oneshot"]["check_rules"] is True
+    assert KEY not in every_file_text(folder)
+    assert h.score("development", "dev-1")["groups"][0]["method"] == "oneshot"
 
 
 def test_the_deterministic_baseline_runs_scores_and_exports_through_the_harness(project):

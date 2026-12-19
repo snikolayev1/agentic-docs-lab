@@ -368,10 +368,12 @@ def render_citation(citation) -> str:
     return f"`{citation.path}` lines {citation.start_line}-{citation.end_line}: \"{citation.quote}\""
 
 
-def render_report(report) -> str:
-    out = ["# Documentation investigation report", "",
-           "Written by an agent and checked by code: every quote exists where it is cited. "
-           "Whether the evidence proves each claim has not been judged by a human.", "",
+AGENT_BYLINE = ("Written by an agent and checked by code: every quote exists where it is cited. "
+                "Whether the evidence proves each claim has not been judged by a human.")
+
+
+def render_report(report, byline: str = AGENT_BYLINE) -> str:
+    out = ["# Documentation investigation report", "", byline, "",
            f"**Classification:** `{report.classification}`", "", report.summary, ""]
     if report.question:
         out += [f"**Question for a human:** {report.question}", ""]

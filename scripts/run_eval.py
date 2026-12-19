@@ -86,17 +86,18 @@ FORMAT = 1
 SPLITS = {"development": "evals/cases", "holdout": "evals/holdout"}
 FREEZE_TAG = "phase-4-freeze"
 MICRO = Decimal("0.000001")
-PLANNED = {"oneshot": "4.4"}
+PLANNED: dict[str, str] = {}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 TERMINAL = ("finished", "failed", "uncertain", "invalid", "interrupted")
 # Run statuses that measure the method. Any other ends the trial as failed, uncertain or invalid.
 MEASURED = {"report_accepted", "report_rejected", "no_report", "refused", "budget_exhausted", "turn_too_long"}
 # Hashed into the manifest. The commit pins every file; these hashes let a reader check the parts that decide a result.
-HASHED = ["requirements.lock.txt", "evals/SCORING.md", "evals/observe.json", "agent/prompt.md", "agent/settings.json"]
+HASHED = ["requirements.lock.txt", "evals/SCORING.md", "evals/observe.json", "agent/prompt.md", "agent/oneshot_prompt.md",
+          "agent/settings.json"]
 HASHED_SCRIPTS = ["score_report.py", "aggregate_scores.py", "report_rules.py", "drift_schema.py", "changed_coverage.py",
                   "bundle_tools.py", "investigate.py", "prepare_case.py", "build_case.py", "supervise_runs.py",
                   "run_requests.py", "plan_requests.py", "compare_runs.py", "run_eval.py", "spending.py",
-                  "baseline_deterministic.py"]
+                  "baseline_deterministic.py", "baseline_oneshot.py"]
 # What decides a score, hashed into scoring.json when the evaluation is scored.
 SCORING_FILES = ["evals/SCORING.md", "scripts/score_report.py", "scripts/aggregate_scores.py",
                  "scripts/report_rules.py", "scripts/drift_schema.py", "scripts/bundle_tools.py", "scripts/run_eval.py"]
@@ -385,6 +386,33 @@ def agent_method(root: Path = ROOT, client=None) -> Method:
                   config=config, settings=settings, client=client)
 
 
+def oneshot_method(root: Path = ROOT, client=None) -> Method:
+    """The one-shot baseline (scripts/baseline_oneshot.py): one model call, no tools, a fixed selection of the
+    evidence. It shares the agent's settings, so the same model, effort, output limit and $2 cap apply.
+
+    Its reports are checked only against the schema when written, so they are scored with check_rules."""
+    import baseline_oneshot
+    import investigate
+
+    settings = investigate.load_settings(root / "agent" / "settings.json")
+    prompt = (root / "agent" / "oneshot_prompt.md").read_text(encoding="utf-8")
+
+    def run(bundle: Path, output: Path, session) -> None:
+        baseline_oneshot.investigate(bundle_tools.Bundle(bundle), output, settings, prompt, session,
+                                     secrets=session.secrets)
+
+    config = {
+        "provider": "anthropic", "sdk_version": spending.sdk_version(),
+        "model": settings["model"], "effort": settings["effort"], "settings": settings,
+        "client": {"max_retries": 0, "timeout_seconds": settings["request_timeout_seconds"]},
+        "prompt_sha256": sha256(prompt.encode("utf-8")),
+        "schema_sha256": baseline_oneshot.schema_sha256(),
+        "credentials": f"{spending.KEY_NAME}, read by scripts/spending.py at run time and never recorded",
+    }
+    return Method(name="oneshot", run=run, paid=True, max_cost_usd=settings["max_cost_usd"], check_rules=True,
+                  config=config, settings=settings, client=client)
+
+
 def deterministic_method() -> Method:
     """The deterministic baseline (scripts/baseline_deterministic.py): fixed rules, no model, nothing spent.
 
@@ -424,6 +452,9 @@ class Harness:
         if name == "agent" and name not in self.methods:
             spending.gate()  # refused before anything of the agent is read
             self.methods["agent"] = agent_method(self.root)
+        if name == "oneshot" and name not in self.methods:
+            spending.gate()  # refused before anything of the baseline is read
+            self.methods["oneshot"] = oneshot_method(self.root)
         if name == "deterministic" and name not in self.methods:
             self.methods["deterministic"] = deterministic_method()
         if name not in self.methods:
