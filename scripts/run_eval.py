@@ -729,6 +729,10 @@ class Harness:
                                 "settled")
         problems += [f"the ledger holds run {key}, which no paid trial of this evaluation links"
                      for key in sorted(set(runs) - linked)]
+        if recorded is not None:
+            problems += [f"run {key} of this evaluation ran on another history (reconciled in ledger entry {seq}), so "
+                         "these trial records cannot account for it"
+                         for key, seq in sorted(spending.consumed_runs(self.root, f"eval/{split}/{evaluation}/").items())]
         return problems
 
     def score(self, split: str, evaluation: str) -> dict:

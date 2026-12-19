@@ -359,9 +359,10 @@ def next_price_check(root) -> dict:
     return {**entry, "seq": ledger(root).head + 1}
 
 
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n", b""], ids=["newline", "crlf", "no-newline"])
 @pytest.mark.parametrize("damage", ["spaces", "unsorted", "float", "duplicate", "next-but-one", "unknown", "extra",
-                                    "true-format", "crlf", "no-newline"])
-def test_a_line_that_is_not_exactly_a_valid_entry_is_damage(paid, damage):
+                                    "true-format"])
+def test_a_line_that_is_not_exactly_a_valid_entry_is_damage(paid, damage, ending):
     entry = next_price_check(paid)
     line = spending.canonical(entry)
     if damage == "spaces":
@@ -380,12 +381,44 @@ def test_a_line_that_is_not_exactly_a_valid_entry_is_damage(paid, damage):
         line = spending.canonical({**entry, "extra": 1})
     elif damage == "true-format":
         line = spending.canonical({**entry, "format": True})
-    ending = {"crlf": b"\r\n", "no-newline": b""}.get(damage, b"\n")
     with open(spending.ledger_path(paid), "ab") as handle:
         handle.write(line + ending)
     found = ledger(paid)
+    if ending:  # a whole line: an interrupted append never leaves one, so the ledger was changed, and nothing voids it
+        assert found.fatal and "changed inside" in found.fatal and found.damage is None
+        with pytest.raises(NotAdmitted, match="set-aside"):
+            spending.admit(paid, "development", SETTINGS)
+        with pytest.raises(Refused, match="set-aside"):
+            spending.repair_tail(paid, note="x")
+        return
     assert found.damage is not None and found.fatal is None and found.head == 2
     with pytest.raises(NotAdmitted, match="repair-tail"):
+        spending.admit(paid, "development", SETTINGS)
+
+
+@pytest.mark.parametrize("change", ["byte", "newline"])
+def test_a_damaged_entry_inside_the_ledger_is_fatal_and_its_spending_is_never_voided(paid, change):
+    # The review's case: an internal reservation was changed, and the entries after it read as an interrupted write.
+    # repair-tail then voided them all: $1.75 became $0 and a run was admitted.
+    record_run(paid, "d/1", estimated="1.00")
+    record_run(paid, "d/2", estimated="0.75")
+    assert ledger(paid).state.total() == Decimal("1.75")
+    original = data(paid)
+    reserve = original.index(b'"event":"reserve"')
+    if change == "byte":
+        changed = original[:reserve] + b'"event":"reservE"' + original[reserve + len(b'"event":"reserve"'):]
+    else:  # the reservation's newline lost: it and the settlement after it run together
+        end = original.index(b"\n", reserve)
+        changed = original[:end] + original[end + 1:]
+    spending.ledger_path(paid).write_bytes(changed)
+    found = ledger(paid)
+    assert found.fatal and found.damage is None
+    with pytest.raises(NotAdmitted, match="set-aside"):
+        spending.admit(paid, "development", SETTINGS)
+    with pytest.raises(Refused, match="set-aside"):
+        spending.repair_tail(paid, note="the reviewer's repair")
+    assert data(paid) == changed and spending.summary(paid)["counted_usd"] is None
+    with pytest.raises(NotAdmitted):
         spending.admit(paid, "development", SETTINGS)
 
 
@@ -648,6 +681,19 @@ def test_an_entry_missing_only_its_newline_is_voided_and_never_counted(paid):
     assert ledger(paid).damage is None and "d/1" not in ledger(paid).state.runs
 
 
+@pytest.mark.parametrize("after", ["another-entry", "wrong-repair"])
+def test_a_marked_line_followed_by_anything_but_its_own_repair_is_fatal(paid, after):
+    valid = torn(paid)
+    marked = data(paid) + spending.MARKER + b"\n"
+    entry = next_price_check(paid)  # the next sequence number, as if the damage had been skipped
+    if after == "wrong-repair":
+        entry = {"format": 1, "seq": entry["seq"], "at": entry["at"], "event": "repaired", "note": "n",
+                 "void": {"offset": valid, "length": 1, "sha256": "0" * 64}}
+    spending.ledger_path(paid).write_bytes(marked + spending.canonical(entry) + b"\n")
+    found = ledger(paid)
+    assert found.fatal and "not at the end" in found.fatal and found.damage is None
+
+
 def test_damage_before_valid_entries_is_refused_and_can_only_be_set_aside_and_restored(paid):
     record_run(paid, "d/1", estimated="0.25")
     first, *rest = data(paid).split(b"\n", 1)
@@ -724,6 +770,189 @@ def test_a_copy_with_another_history_is_reconciled_by_counting_every_run_of_both
     assert entry["carried_allowance_usd"] == "0.5" and data(paid).startswith(mine)
     assert ledger(paid).state.total() == Decimal("1.2")
     spending.admit(paid, "development", SETTINGS)
+
+
+def test_a_run_known_only_from_a_reconciled_copy_is_never_run_again(paid):
+    # The review's case: d/1 ran on the copy's history only. After reconcile, nothing here may run d/1 again.
+    shared = data(paid)
+    record_run(paid, "d/1", estimated="0.5")
+    copy = export(paid)
+    spending.ledger_path(paid).write_bytes(shared)
+    record_run(paid, "d/2", estimated="0.7")
+    entry = spending.reconcile(paid, copy, Decimal("0"), note="d/1 ran on the other history")
+    assert entry["copy_runs"] == ["d/1"] and ledger(paid).state.consumed == {"d/1": entry["seq"]}
+    link = spending.recorded_link(paid, "d/1")
+    assert link is not None and link["reconciled_seq"] == entry["seq"] and link["reserve_seq"] is None
+    assert spending.recorded_link(paid, "d/3") is None
+    before = data(paid)
+    client = Scripted(answer(10, 5))
+    with run(paid, key="d/1", client=client) as session:
+        with pytest.raises(GateFault, match="never repeated"):
+            session.messages.create(**request())
+    assert client.calls == [] and data(paid) == before
+    # A ledger that reserves a consumed key anyway is inconsistent, not a second run.
+    table = spending.price_table(SETTINGS)
+    forged = {"format": 1, "seq": ledger(paid).head + 1, "at": "2026-12-18T00:00:00Z", "event": "reserve",
+              "run": "d/1", "split": "development", "purpose": "a test", "cap_usd": "2.00", "policy": POLICY,
+              "pricing": {"model": table["model"], "table_sha256": spending.table_sha256(table)}}
+    assert "reserved twice" in spending.parse(before + spending.canonical(forged) + b"\n").fatal
+
+
+@pytest.mark.parametrize("split", ["development", "demo"])
+def test_runs_that_each_history_reserved_after_the_split_count_twice_even_under_one_key(paid, split):
+    # d/0 was reserved before the histories split: one run, counted once. Each history then ran its own d/1: two
+    # runs, so both amounts count. Taking the larger of the two would count $0.70 and lose the copy's $0.50.
+    # With the same split, both reservations can be the same bytes, written in the same second: one reservation
+    # settled two ways is still two runs, since only a run's own process settles it, once.
+    record_run(paid, "d/0", estimated="0.3")
+    shared = data(paid)
+    record_run(paid, "d/1", estimated="0.5")
+    copy = export(paid)
+    spending.ledger_path(paid).write_bytes(shared)
+    record_run(paid, "d/1", split=split, estimated="0.7")
+    entry = spending.reconcile(paid, copy, Decimal("0"), note="each history ran its own d/1")
+    assert entry["carried_allowance_usd"] == "0.5" and entry["copy_runs"] == []
+    assert ledger(paid).state.total() == Decimal("1.5")
+
+
+def test_a_reconciled_entry_without_its_run_keys_is_not_an_entry(paid):
+    entry = {"format": 1, "seq": ledger(paid).head + 1, "at": "2026-12-18T00:00:00Z", "event": "reconciled",
+             "copy": {"ledger_id": "0" * 32, "head_seq": 1, "length": 1, "used_length": 1, "sha256": "0" * 64,
+                      "path": "x"},
+             "carried_allowance_usd": "0", "unrecorded_allowance_usd": "0", "copy_flags": [], "note": "n"}
+    for runs in (None, ["d/1", "d/1"], ["not a key!"]):
+        line = spending.canonical(entry if runs is None else {**entry, "copy_runs": runs})
+        assert spending._entry(line, entry["seq"]) is None
+    assert spending._entry(spending.canonical({**entry, "copy_runs": ["d/1"]}), entry["seq"]) is not None
+
+
+def stop_at(monkeypatch, wanted):
+    def stop(point):
+        if point == wanted:
+            raise OSError(f"the process died at {point}")
+    monkeypatch.setattr(spending, "_fault", stop)
+
+
+def older_ledger_and_newer_copy(root) -> Path:
+    """A ledger that lacks a $1.00 run its exported copy holds."""
+    older = data(root)
+    record_run(root, "d/1", estimated="1.00")
+    copy = export(root)
+    spending.ledger_path(root).write_bytes(older)
+    return copy
+
+
+def test_a_restore_cut_off_after_the_copys_entries_never_leaves_them_counted_without_the_allowance(paid, monkeypatch):
+    # The review's case: the write stopped after the copy's entries and before the `restored` entry. The ledger then
+    # looked whole, counted $1 of the $24 intended, and admitted a run.
+    copy = older_ledger_and_newer_copy(paid)
+
+    def cut_after_the_copys_entries(fd, chunk):
+        chunk = bytes(chunk)
+        if b'"event":"restored"' not in chunk:
+            return os.write(fd, chunk)
+        cut = chunk.rfind(b"\n", 0, chunk.index(b'"event":"restored"')) + 1  # the start of the `restored` line
+        os.write(fd, chunk[:cut])
+        raise OSError("the process died before the restored entry")
+
+    monkeypatch.setattr(spending, "_write", cut_after_the_copys_entries)
+    with pytest.raises(OSError):
+        spending.restore(paid, copy, Decimal("23.00"), note="the Console shows $23 more")
+    monkeypatch.setattr(spending, "_write", os.write)
+    assert ledger(paid) is None
+    with pytest.raises(NotAdmitted, match="no spending ledger"):
+        spending.admit(paid, "development", SETTINGS)
+    assert any("before-restore" in name for name in spending.status(paid)["set_aside"])
+    spending.restore(paid, copy, Decimal("23.00"), note="again, after the crash")
+    assert ledger(paid).state.total() == Decimal("24.00") and kinds(paid)[-1] == "restored"
+    spending.admit(paid, "holdout", SETTINGS)
+
+
+@pytest.mark.parametrize("point", ["restore:set-aside", "create:written", "create:marked", "create:moved"])
+def test_a_restore_killed_at_any_point_leaves_the_old_ledger_or_none_or_the_whole_new_one(paid, monkeypatch, point):
+    copy = older_ledger_and_newer_copy(paid)
+    old = data(paid)
+    stop_at(monkeypatch, point)
+    with pytest.raises(OSError):
+        spending.restore(paid, copy, Decimal("23.00"), note="first try")
+    monkeypatch.setattr(spending, "_fault", lambda point: None)
+    found = ledger(paid)
+    if found is None:
+        with pytest.raises(NotAdmitted, match="no spending ledger"):
+            spending.admit(paid, "development", SETTINGS)
+        spending.restore(paid, copy, Decimal("23.00"), note="again, after the crash")
+    else:
+        assert found.data != old and found.state.total() == Decimal("24.00")  # the new ledger, whole
+    assert ledger(paid).state.total() == Decimal("24.00")
+    archived = sorted((spending.spending_dir(paid) / "archive").glob("ledger-*-before-restore.jsonl"))
+    assert len(archived) == 1 and archived[0].read_bytes() == old  # the old ledger is kept, never deleted
+
+
+def test_an_interrupted_restore_of_an_allowance_alone_must_restart_from_the_ledger_it_moved_aside(paid, monkeypatch):
+    copy = export(paid)
+    record_run(paid, "d/1", estimated="1.00")  # the ledger is newer than its copy
+    stop_at(monkeypatch, "create:written")
+    with pytest.raises(OSError):
+        spending.restore(paid, copy, Decimal("5.00"), note="an allowance only")
+    monkeypatch.setattr(spending, "_fault", lambda point: None)
+    assert ledger(paid) is None
+    with pytest.raises(Refused, match="holds entries that spending.jsonl lacks"):
+        spending.restore(paid, copy, Decimal("5.00"), note="from the older copy")  # would lose d/1
+    archived = next((spending.spending_dir(paid) / "archive").glob("ledger-*-before-restore.jsonl"))
+    spending.restore(paid, archived, Decimal("5.00"), note="from the ledger the restore moved aside")
+    assert ledger(paid).state.total() == Decimal("6.00")
+
+
+def test_init_never_starts_again_when_the_ledger_file_is_missing_and_nothing_else_is_left(paid, capsys):
+    record_run(paid, "d/1", estimated="1.25")
+    lost = ledger(paid).state.ledger_id
+    spending.ledger_path(paid).unlink()  # no exported copy and nothing in archive/
+    with pytest.raises(Refused, match="created here before"):
+        spending.init(paid, note="from zero")
+    with pytest.raises(Refused, match="created here before"):
+        spending.init(paid, note="from zero", allowance=Decimal("0"), replaces="f" * 32)
+    with pytest.raises(Refused, match="needs --unrecorded-allowance-usd"):
+        spending.init(paid, note="lost for good", replaces=lost)
+    code, said = command(paid, capsys, "init", "--note", "lost", "--replaces-missing-ledger", lost)
+    assert code == 2 and "needs --unrecorded-allowance-usd" in said["reason"] and ledger(paid) is None
+    code, opened = command(paid, capsys, "init", "--note", "lost for good", "--replaces-missing-ledger", lost,
+                           "--unrecorded-allowance-usd", "1.25")
+    assert code == 0 and opened["note"] == f"Replaces the missing ledger {lost}. lost for good"
+    assert ledger(paid).state.total() == Decimal("1.25")
+    assert spending.read_marker(paid) == [lost, opened["ledger_id"]]
+    assert spending.status(paid)["ledgers_created_here"] == [lost, opened["ledger_id"]]
+
+
+def test_an_unreadable_marker_never_counts_as_no_marker(tmp_path):
+    root = bare_root(tmp_path)
+    spending.init(root, note="first")
+    spending.ledger_path(root).unlink()
+    spending.marker_path(root).write_text("{not json", encoding="utf-8")
+    with pytest.raises(Refused, match="cannot be read"):
+        spending.init(root, note="again")
+    assert spending.marker_path(root).read_text(encoding="utf-8") == "{not json"
+
+
+def test_an_init_killed_after_its_marker_leaves_no_ledger_and_init_refuses_until_told(tmp_path, monkeypatch):
+    root = bare_root(tmp_path)
+    stop_at(monkeypatch, "create:marked")
+    with pytest.raises(OSError):
+        spending.init(root, note="first try")
+    monkeypatch.setattr(spending, "_fault", lambda point: None)
+    assert ledger(root) is None and len(spending.read_marker(root)) == 1
+    with pytest.raises(Refused, match="created here before"):
+        spending.init(root, note="second try")
+    spending.init(root, note="the first try never finished", allowance=Decimal("0"),
+                  replaces=spending.read_marker(root)[0])
+    assert ledger(root).head == 1
+
+
+def test_only_creating_a_ledger_writes_the_marker():
+    tree = ast.parse((SCRIPTS / "spending.py").read_text(encoding="utf-8"))
+    writers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+               for node in ast.walk(function) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+               and node.func.id == "_mark"}
+    assert writers == {"_create"}
 
 
 def test_a_copy_that_does_not_match_its_description_is_refused(paid):

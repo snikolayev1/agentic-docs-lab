@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 from agent_bundle import good_report, make_bundle, write
-from paid_helpers import KEY, SETTINGS, Meter, Scripted, answer, enable, make_paid_root, spend
+from paid_helpers import KEY, SETTINGS, Meter, Scripted, answer, attest, enable, make_paid_root, spend
 from test_investigate import FakeClient, reply, submit, text
 
 import run_eval
@@ -462,6 +462,29 @@ def test_deleting_the_evaluations_folder_changes_no_total_and_starts_no_trial_ag
     assert result["status"] == "stopped" and "already holds a run for agent/case-001/trial-1" in result["reason"]
     assert len(agent.calls) == 1 and ledger_entries(project) == entries
     assert not (evaluation_dir(project) / "trials").exists()  # no record of a trial that never started
+
+
+def test_a_trial_that_ran_only_on_a_reconciled_history_never_starts_again(project, tmp_path):
+    # The review's case: the trial's run is in a copy of another history, not in this ledger. Before the fix,
+    # reconcile counted its cost but forgot its key, and the harness ran the trial a second time.
+    shared = spending.ledger_path(project).read_bytes()
+    agent = fake(cost=0.5)
+    harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    copy = tmp_path / "other-history.jsonl"
+    copy.write_bytes(spending.ledger_path(project).read_bytes())
+    spending.ledger_path(project).write_bytes(shared)  # this history never had the run...
+    attest(project)  # ...and went on without it
+    shutil.rmtree(project / "work")
+    entry = spending.reconcile(project, copy, Decimal("0"), note="the trial ran on the other history")
+    assert entry["copy_runs"] == ["eval/development/dev-1/agent/case-001/trial-1"]
+    assert counted(project) == Decimal("0.5")
+    entries = ledger_entries(project)
+    result = harness(project, agent).run("development", "dev-1", ["agent"], ["case-001"], 1)
+    assert result["status"] == "stopped" and "already holds a run for agent/case-001/trial-1" in result["reason"]
+    assert len(agent.calls) == 1 and ledger_entries(project) == entries
+    problems = harness(project, agent).ledger_problems("development", "dev-1", [])
+    assert problems == [f"run eval/development/dev-1/agent/case-001/trial-1 of this evaluation ran on another history "
+                        f"(reconciled in ledger entry {entry['seq']}), so these trial records cannot account for it"]
 
 
 def test_a_changed_bundle_is_refused_on_resume(project):

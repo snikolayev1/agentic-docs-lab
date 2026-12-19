@@ -29,13 +29,15 @@ was wrong, the run sends nothing more, and no paid run starts until the owner ha
 compared it with the Console and recorded a review.
 
 The ledger, <root>/.git/agentic-docs-lab/spending/ledger.jsonl, holds one JSON entry a
-line and is only ever appended to. A missing ledger never means nothing was spent:
-paid runs are refused until `init` (once, at activation) or `restore`. The $40 project
+line and is only ever appended to; `restore` alone replaces it, whole, after moving the
+old one into archive/. A missing ledger never means nothing was spent: paid runs are
+refused until `init` (once, at activation) or `restore`, and initialized.json beside the
+ledger keeps init from starting again if the file goes missing. The $40 project
 budget governs the paid runs made from activation on; Phase 3's spending is reported
 apart and never entered in the ledger.
 
     python scripts/spending.py status
-    python scripts/spending.py init --note TEXT [--unrecorded-allowance-usd X]
+    python scripts/spending.py init --note TEXT [--unrecorded-allowance-usd X] [--replaces-missing-ledger ID]
     python scripts/spending.py check-prices
     python scripts/spending.py check-prices --table-sha256 H --source TEXT --checked-on YYYY-MM-DD --note TEXT
     python scripts/spending.py review --seq N --note TEXT
@@ -421,6 +423,11 @@ RUN_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}")
 AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 SHA = _hex(64)
 LEDGER_ID = _hex(32)
+def _run_keys(value) -> bool:
+    return (isinstance(value, list) and len(set(value)) == len(value)
+            and all(isinstance(item, str) and RUN_KEY.fullmatch(item) for item in value))
+
+
 SOURCE = _shape(ledger_id=LEDGER_ID, head_seq=_count, length=_count, used_length=_count, sha256=SHA, path=_text)
 COMMON = {"format", "seq", "at", "event"}
 FIELDS = {
@@ -438,7 +445,7 @@ FIELDS = {
     "reviewed": {"flag_seq": _count, "note": _text},
     "restored": {"source": SOURCE, "unrecorded_allowance_usd": _amount, "appended_lines": _count, "note": _text},
     "reconciled": {"copy": SOURCE, "carried_allowance_usd": _amount, "unrecorded_allowance_usd": _amount,
-                   "copy_flags": _texts, "note": _text},
+                   "copy_flags": _texts, "copy_runs": _run_keys, "note": _text},
     "repaired": {"void": _shape(offset=_count, length=_count, sha256=SHA), "note": _text},
 }
 
@@ -467,6 +474,7 @@ class State:
     def __init__(self):
         self.ledger_id = None
         self.runs = {}  # run key -> {"split", "cap", "reserve_seq", "settle": the settle entry or None}
+        self.consumed = {}  # run key -> seq of the reconciled entry: a run of another history, counted, never repeated
         self.allowance = Decimal(0)  # spending known to have happened outside the ledger's runs
         self.flags = {}  # seq of a flagged entry -> what it flags
         self.reviewed = set()
@@ -481,7 +489,7 @@ class State:
             self.ledger_id = entry["ledger_id"]
             self.allowance += amount(entry["unrecorded_allowance_usd"])
         elif kind == "reserve":
-            if entry["run"] in self.runs:
+            if entry["run"] in self.runs or entry["run"] in self.consumed:
                 return f"run {entry['run']} is reserved twice"
             self.runs[entry["run"]] = {"split": entry["split"], "cap": amount(entry["cap_usd"]),
                                        "reserve_seq": seq, "settle": None}
@@ -507,6 +515,10 @@ class State:
         elif kind == "restored":
             self.allowance += amount(entry["unrecorded_allowance_usd"])
         elif kind == "reconciled":
+            for key in entry["copy_runs"]:
+                if key in self.runs or key in self.consumed:
+                    return f"run {key} of the reconciled copy is already recorded"
+                self.consumed[key] = seq
             self.allowance += amount(entry["carried_allowance_usd"]) + amount(entry["unrecorded_allowance_usd"])
             if entry["copy_flags"]:
                 self.flags[seq] = "the flagged runs of a reconciled copy: " + ", ".join(entry["copy_flags"])
@@ -557,7 +569,12 @@ def void(data: bytes, start: int, end: int) -> dict:
 
 def parse(data: bytes) -> Ledger:
     """Check every line. A damaged region is voided only by the `repaired` entry right after it; damage before
-    any other valid entry is fatal. Damage at the very end is reported for repair-tail. Bytes are never dropped."""
+    any other valid entry is fatal. Damage at the very end is reported for repair-tail. Bytes are never dropped.
+
+    An interrupted append leaves only the start of one line, with no newline: each append is one line, checked
+    before it is written. So a damaged line that ends in a newline can only be one that repair-tail ended with its
+    marker. Any other is a change inside the ledger, and fatal: read as the remains of an interrupted write, it and
+    every entry after it would be voided by a repair, and spending already recorded would stop being counted."""
     ledger = Ledger(data)
     damage_start, position = None, 0
     *lines, tail = data.split(b"\n")
@@ -565,6 +582,10 @@ def parse(data: bytes) -> Ledger:
         start, position = position, position + len(raw) + 1
         entry = _entry(raw, ledger.head + 1)
         if entry is None:
+            if not raw.endswith(MARKER):
+                ledger.fatal = (f"the line at byte {start} is damaged but ends with a newline, so it is not the "
+                                "remains of an interrupted write: the ledger was changed inside")
+                return ledger
             if damage_start is None:
                 damage_start = start
             continue
@@ -702,6 +723,48 @@ def _flush_folder(folder: Path) -> None:
             os.close(descriptor)
 
 
+def marker_path(root) -> Path:
+    return spending_dir(root) / "initialized.json"
+
+
+def read_marker(root) -> list | None:
+    """The identities of every ledger created here, or None when none ever was. Raises Refused when the marker
+    cannot be read: an unreadable marker never counts as no marker."""
+    try:
+        value = json.loads(marker_path(root).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        value = None
+    if not (isinstance(value, dict) and isinstance(value.get("ledger_ids"), list)
+            and value["ledger_ids"] and all(isinstance(item, str) and LEDGER_ID(item) for item in value["ledger_ids"])):
+        raise Refused(f"{marker_path(root).name} in the spending folder cannot be read. It records that a ledger was "
+                      "created here; restore it from Git's folder backup or ask for help, and never delete it")
+    return value["ledger_ids"]
+
+
+def _mark(root, ledger_id: str) -> None:
+    """Record, durably, that a ledger with this identity exists here: init then never starts from zero if the
+    ledger file goes missing. Replaced whole, by a flushed temporary file; an unreadable marker is left as it is."""
+    try:
+        known = read_marker(root) or []
+    except Refused:
+        return
+    if ledger_id in known:
+        return
+    folder = spending_dir(root)
+    temporary = folder / f"initialized.{secrets.token_hex(4)}.writing"
+    content = (json.dumps({"ledger_ids": [*known, ledger_id]}, indent=2) + "\n").encode()
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        _write_all(descriptor, content)
+        _fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    os.replace(temporary, marker_path(root))
+    _flush_folder(folder)
+
+
 def _create(root, data: bytes) -> None:
     """Create the ledger whole or not at all: init, and restore when no ledger exists, are the only creators.
 
@@ -721,6 +784,8 @@ def _create(root, data: bytes) -> None:
     if temporary.read_bytes() != data:
         raise OSError("the new ledger did not read back")
     _fault("create:written")
+    _mark(root, after.state.ledger_id)  # before the ledger appears: there is never a ledger the marker does not know
+    _fault("create:marked")
     _move_new(temporary, folder / "ledger.jsonl")
     _fault("create:moved")
     _flush_folder(folder)
@@ -856,7 +921,8 @@ def admit(root, split: str, settings: dict, ledger: Ledger | None = None) -> Non
     if ledger is None:
         raise NotAdmitted("there is no spending ledger, and a missing ledger never means that nothing was spent. On "
                           "first activation run `python scripts/spending.py init --note ...`. If a ledger existed, "
-                          "`python scripts/spending.py status` lists the copies to restore it from")
+                          "`python scripts/spending.py status` lists the copies and the ledgers in archive/ to restore "
+                          "it from, including one an interrupted restore moved there")
     for problem in (trouble(ledger), *(problem for _, problem in copy_states(root, ledger)), flag_problem(ledger),
                     price_problem(ledger, table)):
         if problem:
@@ -1086,7 +1152,7 @@ class Session:
             with locked(self.root):
                 ledger = read_ledger(self.root)
                 admit(self.root, self.split, self.settings, ledger)
-                if self.run in ledger.state.runs:
+                if self.run in ledger.state.runs or self.run in ledger.state.consumed:
                     raise Refused(f"the ledger already holds run {self.run}: a run is never repeated")
                 entry = append(self.root, ledger, "reserve", "reserve", run=self.run, split=self.split,
                                purpose=self.purpose, cap_usd=usd(self.cap),
@@ -1157,11 +1223,30 @@ def recorded_runs(root, prefix: str) -> dict | None:
                 for key, run in ledger.state.runs.items() if key.startswith(prefix)}
 
 
+def consumed_runs(root, prefix: str) -> dict:
+    """The run keys starting with `prefix` that the ledger knows only from a reconciled copy: run on another history,
+    counted in its allowance, and never to run again. Key -> seq of the reconciled entry."""
+    with locked(root):
+        ledger = read_ledger(root)
+        if ledger is None:
+            return {}
+        problem = trouble(ledger)
+        if problem:
+            raise Refused(problem)
+        return {key: seq for key, seq in ledger.state.consumed.items() if key.startswith(prefix)}
+
+
 def recorded_link(root, run: str) -> dict | None:
-    """A trial record's link to `run` in the ledger, as Session.link gives it. Writes nothing."""
-    found = (recorded_runs(root, run) or {}).get(run)
-    if found is None:
-        return None
+    """A trial record's link to `run` in the ledger, as Session.link gives it, or, for a run known only from a
+    reconciled copy, a link naming that entry. None only when the ledger has never seen the key. Writes nothing."""
+    with locked(root):  # one reading: the lock is taken once however deeply nested
+        found = (recorded_runs(root, run) or {}).get(run)
+        if found is None:
+            reconciled = consumed_runs(root, run).get(run)
+            if reconciled is None:
+                return None
+            return {"ledger_id": read_ledger(root).state.ledger_id, "run": run, "reserve_seq": None,
+                    "settle_seq": None, "estimated_cost_usd": None, "counted_usd": None, "reconciled_seq": reconciled}
     settle = found["settle"]
     return {"ledger_id": found["ledger_id"], "run": run, "reserve_seq": found["reserve_seq"],
             "settle_seq": settle["seq"] if settle else None,
@@ -1208,6 +1293,10 @@ def status(root) -> dict:
                                      "note": "spent before the ledger existed; reported apart, never counted in it"},
                   "leftovers": sorted(path.name for path in folder.glob("*.creating")),
                   "set_aside": sorted(path.name for path in (folder / "archive").glob("ledger-*.jsonl"))}
+        try:
+            report["ledgers_created_here"] = read_marker(root) or []
+        except Refused as refused:
+            report["ledgers_created_here"] = str(refused)
         if ledger is None:
             report["ledger"] = {"present": False}
             report["copies"] = [str(path.relative_to(root).as_posix())
@@ -1235,8 +1324,12 @@ def status(root) -> dict:
     return report
 
 
-def init(root, note: str, allowance: Decimal = Decimal(0)) -> dict:
-    """Create the ledger, once, at activation. Refused if anything suggests one existed."""
+def init(root, note: str, allowance: Decimal | None = None, replaces: str | None = None) -> dict:
+    """Create the ledger, once, at activation. Refused if anything suggests one existed.
+
+    The marker remembers every ledger created here, so a ledger file that goes missing, with no copy and nothing in
+    archive/, never lets init start again from zero. The only way past it is `replaces`, naming the lost ledger, with
+    an allowance the owner states for everything it counted."""
     with locked(root):
         folder = spending_dir(root)
         if ledger_path(root).exists():
@@ -1247,11 +1340,24 @@ def init(root, note: str, allowance: Decimal = Decimal(0)) -> dict:
         if found:
             raise Refused(f"exported copies of a ledger exist, such as {found[0].relative_to(root).as_posix()}: "
                           "restore from the newest instead of starting from zero")
+        known = read_marker(root)
+        if known is not None and replaces not in known:
+            raise Refused(f"a ledger was created here before ({', '.join(known)}) and its file is missing, with no copy "
+                          "to restore from. Look for it first. Only if it is lost for good: init "
+                          "--replaces-missing-ledger <its id> --unrecorded-allowance-usd X, with X everything the "
+                          "Console shows was spent since it was created")
+        if replaces is not None and known is None:
+            raise Refused("--replaces-missing-ledger names a ledger, but none was ever created here")
+        if replaces is not None and allowance is None:
+            raise Refused("replacing a missing ledger needs --unrecorded-allowance-usd: what it counted is unknown, "
+                          "and there is no default to forget")
         if not note.strip():
             raise Refused("say why, in --note")
+        if replaces is not None:
+            note = f"Replaces the missing ledger {replaces}. {note}"
         _archive_leftovers(root)
         entry = {"format": FORMAT, "seq": 1, "at": now(), "event": "open", "ledger_id": secrets.token_hex(16),
-                 "note": note, "unrecorded_allowance_usd": usd(allowance)}
+                 "note": note, "unrecorded_allowance_usd": usd(allowance if allowance is not None else Decimal(0))}
         _create(root, canonical(entry) + b"\n")
     return entry
 
@@ -1301,9 +1407,23 @@ def _source_info(root, path: Path, data: bytes, used: Ledger) -> dict:
             "sha256": sha256(data), "path": _shown(root, path)}
 
 
+def set_aside_parts(root) -> list[tuple[str, bytes]]:
+    """Each ledger in archive/ and its valid part: the history a restore must keep."""
+    found = []
+    for path in sorted((spending_dir(root) / "archive").glob("ledger-*.jsonl")):
+        data = path.read_bytes()
+        found.append((path.name, data[:parse(data).whole]))
+    return found
+
+
 def restore(root, source, allowance: Decimal, note: str) -> dict:
-    """Bring back what a copy holds and the ledger lacks, appending it and a `restored` entry; or, without a ledger,
-    create one from the copy. Only the valid part of the source is used: the allowance stands for what it lacks."""
+    """Bring back what a copy holds and the ledger lacks, with a `restored` entry for the allowance; or, without a
+    ledger, create one from the copy. Only the valid part of the source is used: the allowance stands for what it lacks.
+
+    Never an append. The whole new ledger is built and checked first. An existing ledger is then moved into archive/,
+    and the new one is created whole or not at all. A crash at any point leaves the old ledger or no ledger, and no
+    ledger refuses every paid run; nothing ever leaves the copy's entries counted without the allowance. Without a
+    ledger, a source that lacks entries of a ledger in archive/ is refused, so no restore discards a history."""
     path = Path(source)
     data = path.read_bytes()
     used = parse(data)
@@ -1315,35 +1435,44 @@ def restore(root, source, allowance: Decimal, note: str) -> dict:
     with locked(root):
         ledger = read_ledger(root)
         if ledger is None:
-            entry = {"format": FORMAT, "seq": used.head + 1, "at": now(), "event": "restored",
-                     "source": _source_info(root, path, data, used), "unrecorded_allowance_usd": usd(allowance),
-                     "appended_lines": used.head, "note": note}
-            _archive_leftovers(root)
-            _create(root, part + canonical(entry) + b"\n")
-            return entry
-        problem = trouble(ledger)
-        if problem:
-            raise Refused(problem)
-        if part.startswith(ledger.data):
-            extra, head = part[len(ledger.data):], used.head
-        elif ledger.data.startswith(part):
-            extra, head = b"", ledger.head  # nothing to bring back: the entry records the allowance only
+            for name, kept in set_aside_parts(root):
+                if not part.startswith(kept):
+                    raise Refused(f"archive/{name} holds entries that {path.name} lacks: restore from archive/{name} "
+                                  f"instead, then reconcile {path.name} if its history differs, so both are kept")
+            base, head, brought = part, used.head, used.head
         else:
-            raise Refused(f"the ledger and {path.name} hold different histories: use reconcile, which keeps both")
+            problem = trouble(ledger)
+            if problem:
+                raise Refused(problem)
+            if part.startswith(ledger.data):
+                base, head, brought = part, used.head, part[len(ledger.data):].count(b"\n")
+            elif ledger.data.startswith(part):
+                base, head, brought = ledger.data, ledger.head, 0  # nothing to bring back: the allowance only
+            else:
+                raise Refused(f"the ledger and {path.name} hold different histories: use reconcile, which keeps both")
         entry = {"format": FORMAT, "seq": head + 1, "at": now(), "event": "restored",
                  "source": _source_info(root, path, data, used), "unrecorded_allowance_usd": usd(allowance),
-                 "appended_lines": extra.count(b"\n"), "note": note}
-        written = extra + canonical(entry) + b"\n"
-        after = parse(ledger.data + written)
-        if after.fatal or after.damage:
+                 "appended_lines": brought, "note": note}
+        new = base + canonical(entry) + b"\n"
+        after = parse(new)
+        if after.fatal or after.damage or after.head != head + 1:
             raise Refused("internal error: the restored ledger would not read back, so nothing was written")
-        _append(root, written, "restore")
+        _archive_leftovers(root)
+        if ledger is not None:
+            _archive(root, ledger_path(root), f"ledger-{_stamp()}-before-restore.jsonl")
+            _fault("restore:set-aside")
+        _create(root, new)
         return entry
 
 
 def reconcile(root, copy, allowance: Decimal, note: str) -> dict:
-    """Count a copy whose history differs from the ledger's: each run at the larger of its two amounts, plus both
-    histories' allowances. The ledger keeps its entries; the copy stays where it is, named here by its hash."""
+    """Count a copy whose history differs from the ledger's, plus both histories' allowances. The ledger keeps its
+    entries; the copy stays where it is, named here by its hash.
+
+    A run reserved before the histories split is one run: it counts at the larger of its two amounts (an open run
+    counts its whole cap). A key that each history reserved after the split is two runs that share a name, so both
+    amounts count; so does a shared reservation settled differently on each side, which no single run can do. The copy's
+    run keys the ledger lacks are recorded as consumed, so no trial with one of them is ever started here."""
     path = Path(copy)
     data = path.read_bytes()
     other = parse(data)
@@ -1366,15 +1495,21 @@ def reconcile(root, copy, allowance: Decimal, note: str) -> dict:
                 break
         shared = parse(ledger.data[:common]).state if common else State()
         mine, theirs = ledger.state, other.state
-        union = sum((max(mine.counted(mine.runs[key]) if key in mine.runs else Decimal(0),
-                         theirs.counted(theirs.runs[key]) if key in theirs.runs else Decimal(0))
-                     for key in set(mine.runs) | set(theirs.runs)), Decimal(0))
+        union = Decimal(0)
+        for key in set(mine.runs) | set(theirs.runs):
+            sides = [state.runs[key] for state in (mine, theirs) if key in state.runs]
+            amounts = [State.counted(side) for side in sides]
+            settles = [side["settle"] for side in sides if side["settle"]]
+            one_run = key in shared.runs and not (len(settles) == 2 and settles[0] != settles[1])
+            union += max(amounts) if one_run else sum(amounts, Decimal(0))
         union += mine.allowance + theirs.allowance - shared.allowance
         carried = max(union - mine.total(), Decimal(0))
         flagged = [theirs.flags[seq] for seq in theirs.unreviewed() if seq not in shared.flags]
+        known = set(mine.runs) | set(mine.consumed)
+        copy_runs = sorted((set(theirs.runs) | set(theirs.consumed)) - known)
         return append(root, ledger, "reconciled", "reconcile", copy=_source_info(root, path, data, other),
                       carried_allowance_usd=usd(carried), unrecorded_allowance_usd=usd(allowance),
-                      copy_flags=flagged[:50], note=note)
+                      copy_flags=flagged[:50], copy_runs=copy_runs, note=note)
 
 
 def repair_tail(root, note: str) -> dict:
@@ -1431,7 +1566,8 @@ def main(argv=None, root=ROOT) -> int:
     commands.add_parser("status")
     sub = commands.add_parser("init")
     sub.add_argument("--note", required=True)
-    sub.add_argument("--unrecorded-allowance-usd", default="0")
+    sub.add_argument("--unrecorded-allowance-usd")
+    sub.add_argument("--replaces-missing-ledger")
     sub = commands.add_parser("check-prices")
     for name in ("--table-sha256", "--source", "--checked-on", "--source-date", "--note"):
         sub.add_argument(name)
@@ -1453,7 +1589,8 @@ def main(argv=None, root=ROOT) -> int:
         if args.command == "status":
             result = status(root)
         elif args.command == "init":
-            result = init(root, args.note, amount(args.unrecorded_allowance_usd))
+            given = args.unrecorded_allowance_usd
+            result = init(root, args.note, amount(given) if given is not None else None, args.replaces_missing_ledger)
         elif args.command == "check-prices":
             result = check_prices(root, _settings(root), args.table_sha256, args.source, args.checked_on,
                                   args.source_date, args.note)

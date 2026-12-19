@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) built on branch `phase-4/paid-run-safeguards`, not committed, waiting for the consolidated independent safety review. Paid execution stays off |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) committed as `dc75cdc` in PR #14. The review's four recovery defects are fixed on the branch, not yet committed. Paid execution stays off |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Not started |
 
@@ -1420,14 +1420,63 @@ The unchanged copy passes the same tests: 270 cases.
 - The estimate against the bill.
 - The predictor on content it has not seen.
 
+### 2026-12-19, PR #14 review: four recovery defects fixed
+
+The owner committed 4.2 as `dc75cdc` and opened PR #14. Its Linux CI job passed all 119 spending tests. The independent review approved the architecture and reproduced three defects, plus one gap to close before paid activation. All four were in the ledger's recovery paths, and each could lower recorded spending or let a run start again. Same branch, nothing committed. No API call was made, no holdout content was opened, and paid execution stayed off.
+
+I replayed the review's four scenarios on `dc75cdc` with a scratch script. Each reproduced exactly:
+1. A changed byte inside a reservation made every later entry read as the damaged tail of an interrupted write. `repair-tail` voided them all: $1.75 became $0, and a run was admitted.
+2. After `reconcile`, a run key that only the copy held could run again: the stand-in client received the request. When each history had run its own `d/1` after the split, $1.20 of spending counted as $0.70, the larger of the two.
+3. A restore cut off after the copy's entries, before the `restored` entry, left a ledger that looked whole. It counted $1.00 of the $24.00 intended and admitted a run.
+4. With the ledger file deleted, and no exported copy and nothing in `archive/`, `init` started a new ledger at $0.
+
+The same script on the fixed code: refused, no request sent, $1.20, no ledger (runs refused), refused.
+
+**The fixes**, each kept to the code path the review named:
+1. **`parse()`.** One append writes one line, and a newline is written only with a whole line. So an interrupted write can leave only the start of a line, with no newline. A damaged line that ends in a newline is now fatal ("changed inside"), unless repair-tail ended it with its marker. Recovery is `set-aside` and then `restore`. A torn last line and an entry missing only its newline stay repairable, as before.
+2. **`reconcile()`.** The `reconciled` entry gains `copy_runs`: the copy's run keys, including ones the copy itself had consumed, that this ledger lacks. These keys are consumed.
+   - A paid run refuses a consumed key, and a ledger that reserves one is inconsistent.
+   - `recorded_link` returns a link for a consumed key, so the harness refuses to start that trial.
+   - The harness's ledger cross-check reports any consumed key of the evaluation it checks.
+
+   Counting:
+   - A run reserved before the histories split is one run, at the larger of its two amounts.
+   - A key that each history reserved after the split is two runs, so both amounts count.
+   - So does a shared reservation settled differently on each side, which no single run can produce. My first version missed this case. The new test caught it when both histories wrote byte-identical reservations in the same second.
+3. **`restore()`.** It never appends now. It builds the whole new ledger and checks it, moves the existing ledger into `archive/` (`ledger-<stamp>-before-restore.jsonl`), then creates the new one through the existing `_create`, whole or not at all. A crash leaves the old ledger or no ledger, and no ledger refuses every paid run. Without a ledger, `restore` refuses a source that lacks entries of any ledger in `archive/`. That makes the owner restore from the archive and then reconcile, so no restore discards a history.
+4. **`init`.** `initialized.json`, beside the ledger, lists every ledger identity created in this clone. `_create` writes it, atomically, before the new ledger is moved into place, so no ledger exists that the marker doesn't know. With a marker and no ledger file, `init` refuses. The only way past is `--replaces-missing-ledger ID` with an explicit `--unrecorded-allowance-usd`; the note then records the replacement. An unreadable marker is refused, never treated as absent. `status` lists the identities and still writes nothing.
+
+**Format.** The `reconciled` entry has a new required field. No real ledger exists yet, so the format number stays 1.
+
+**Tests: test_spending 119 to 151 cases, test_run_eval 106 to 107.**
+- The damage test now checks each kind of damage three ways. With a newline or CRLF the ledger is fatal and repair-tail refuses it. With no newline it is repairable, as before.
+- A changed byte, or a lost newline, inside a reservation: fatal, not admitted, repair-tail refused, nothing written.
+- A marked line followed by anything but its own repair is fatal. This keeps the older check covered now that whole damaged lines are caught earlier.
+- Reconcile: a consumed key is never run again, and its link names the reconciled entry. Overlapping keys count both amounts, with and without byte-identical reservations. A `reconciled` entry without valid `copy_runs` is not an entry.
+- Restore: the review's cut-off case. A kill at each of four points: before the new ledger is written, after it is written, after the marker, after the move. Each leaves the old ledger kept in `archive/`, and either no ledger or the whole new one at $24.00. An interrupted allowance-only restore must restart from the ledger it moved aside.
+- Init: refused with a missing ledger file. The replacement path needs the lost identity and an explicit allowance, from the command line too. An unreadable marker is refused and left untouched. An init killed after its marker leaves no ledger and refuses until told. Only `_create` writes the marker.
+- Harness: a trial whose run is known only from a reconciled copy never starts again, and the cross-check reports it.
+
+On `dc75cdc` the new and changed tests fail (33 of 41 selected). Some fail only because the new names don't exist there. The replay script above shows the behavior itself.
+
+**Broken copies: 41 of 41 caught.** These are 4.2's 28, one of them updated for the new lines, plus 13 for the fixes: a whole damaged line read as an interrupted write; reconcile forgetting the copy's keys; a paid run, `recorded_link` and the harness cross-check each ignoring consumed keys; overlapping runs at the larger amount; a shared run settled two ways counted once; restore deleting the old ledger; restore without a ledger ignoring `archive/`; init ignoring the marker; the marker written after the ledger appears; a replacement without an allowance; an unreadable marker read as none.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1079 passed and 1 skipped (the link test, as before), in 5 min 48 s, with the broken copies running alongside for part of it. It was 1046 and 1 at `dc75cdc`. The unchanged copy passes the 303 tests the broken copies use.
+
+**Limits, stated in `design/evaluation.md`:**
+- A ledger cut short exactly at an entry boundary still reads as whole. Cut just before an entry's newline, it reads as an interrupted write. Only an exported copy shows the difference.
+- Deleting the whole spending folder also deletes the marker.
+- Ambiguous reconciles may count a run twice, never zero times.
+
+**Not yet verified:** the new tests on Linux, until the owner pushes.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The consolidated independent safety review of all of 4.2 (4.2a–4.2e).
-2. The owner commits, pushes and opens the PR. The spending tests then run on Linux for the first time. The owner merges.
-3. After the merge, the owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console. Then cases 005–008.
-4. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
+1. The owner reviews the PR #14 review fixes, commits and pushes them. The new spending tests then run on Linux. The owner merges.
+2. After the merge, the owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console. Then cases 005–008.
+3. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 

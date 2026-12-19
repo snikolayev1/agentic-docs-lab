@@ -253,10 +253,12 @@ Every request to the Claude API goes through `scripts/spending.py`, whichever sc
 - The harness holds it for the whole of `run`, `score`, `verify` and `export`. `run_cases.py` takes it only between cases, never while `investigate.py` runs.
 
 **The ledger.** `ledger.jsonl`, beside the lock. It is in the project's `.git` folder, so deleting `work/` or `results/`, or `git clean`, cannot remove it.
-- Append-only JSON lines. Amounts are exact decimals written as text.
+- Append-only JSON lines, one entry per append. Amounts are exact decimals written as text.
 - A run's reservation is written and flushed to the disk before its first request is sent. A run that sends nothing writes nothing.
 - At its end a run settles: its estimated cost, plus the predicted maximum of each request that got no answer. A response the price table cannot price counts at least the whole cap.
 - A missing or damaged ledger is never read as nothing spent.
+- An interrupted append can leave only the start of one line, with no newline. A damaged line that does end in a newline means the ledger was changed inside it, so the ledger is refused until it is set aside and restored. `repair-tail` never voids it.
+- `initialized.json`, beside the ledger, records the identity of every ledger created in this clone. If the ledger file goes missing, `init` refuses to start again from zero.
 
 **Admission.** A run starts only if:
 - the ledger reads whole, and every exported copy of it agrees with it
@@ -271,13 +273,20 @@ Each answer is checked against its prediction and the price table: its token cou
 
 **Recovery commands**, as `python scripts/spending.py <command>`:
 - `status` reads only, and says whether a run would be admitted
-- `init` creates the ledger, once, at activation
+- `init` creates the ledger, once, at activation. If a ledger was created here before and its file is missing with nothing to restore from, it is refused unless `--replaces-missing-ledger` names that ledger and an allowance is given for what it counted
 - `check-prices` shows the price table and its hash, then records the owner's check of it against a named source
 - `review` records the owner's review of a flagged run
-- `repair-tail` voids a damaged last line, removing nothing
+- `repair-tail` voids the remains of an interrupted write at the end of the ledger, removing nothing
 - `set-aside` moves a ledger damaged before its end into an archive. `restore` then brings back its valid part, with an allowance for what it lacks
 - `restore` also brings back the entries of an exported copy that is newer than the ledger
-- `reconcile` counts a copy whose history differs: every run of both
+- `reconcile` counts a copy whose history differs (see below)
+
+**Restore never appends.** It builds the whole new ledger and checks it first. It then moves the existing ledger into the archive and creates the new one whole, or not at all. A crash leaves the old ledger or no ledger, and with no ledger every paid run is refused. It never leaves the copy's entries counted without the allowance. Without a ledger, `restore` refuses a source that lacks entries of any ledger in the archive, so no restore discards a history.
+
+**Reconcile** keeps the ledger's entries and adds one `reconciled` entry:
+- A run reserved before the two histories split is one run. It counts at the larger of its two amounts.
+- A run key that each history reserved after the split is two runs, so both amounts count. So does a shared reservation settled differently on each side, which no single run can produce.
+- Run keys found only in the copy are recorded as consumed. No paid run may reuse one, the harness never starts a trial whose key is consumed, and the harness's cross-check reports any consumed key of the evaluation it checks.
 
 **Exported copies.** `export` writes `spending.jsonl` and `spending.json` into each result. A copy the ledger does not contain blocks paid runs until `restore` or `reconcile` resolves it. Neither can lower what is counted.
 
@@ -286,6 +295,8 @@ Each answer is checked against its prediction and the price table: its token cou
 - Protection from a deliberate workaround. The switch is a constant in the code, and the key is protected by convention, not by the operating system. Only a spend limit on Anthropic's side bounds the bill itself.
 - One budget across clones. The ledger is in this clone's `.git` folder, so paid runs should come from one clone.
 - That a line survives a power cut. Every write is flushed to the disk, but no test can prove it.
+- Detection of a ledger cut short at the end of an entry, or just before an entry's newline. The first still reads as whole, and the second as an interrupted write. Only an exported copy that holds the lost entries shows the difference. Deleting the whole spending folder also deletes the marker, which leaves only the exported copies.
+- Exact counting after a reconcile of overlapping copies. Ambiguous cases count every amount, so a run can be counted twice, never zero times.
 
 **How it is tested.** Stand-ins for the API and a mock transport, never the network. Child processes killed at each point of a run, broken copies of each safeguard, seeded random runs, and the spending tests on Linux in CI (`.github/workflows/spending-tests.yml`).
 
