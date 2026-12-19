@@ -12,6 +12,10 @@ __pycache__/
 .env.*
 !.env.example
 
+# Holdout answer keys stay out of the public repository until the holdout evaluation is complete.
+# They may sit here locally for scoring; commit them afterwards with git add -f.
+/evals/holdout/**/answer.json
+
 # Per-user Claude Code and editor state
 .claude/settings.local.json
 .vscode/

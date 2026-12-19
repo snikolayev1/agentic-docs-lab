@@ -6,9 +6,9 @@ The product under investigation is the Skerry Findings API, a small fictional cl
 
 **At a glance**
 - **Architecture:** evidence collection in code, with no model. Then an agent loop on the Claude API with read-only tools, reports checked by code, and a human reviewer.
-- **Working today:** the whole workflow runs end to end. It has been demonstrated once on each of four development cases. Scoring, an evaluation harness and paid-run safeguards are built and tested offline.
+- **Working today:** the whole workflow runs end to end. It has been demonstrated once on each of four development cases. Scoring, an evaluation harness, paid-run safeguards and a deterministic baseline are built and tested offline.
 - **Preliminary findings:** the four demonstration runs classified all four changes correctly, for $0.68 in total. That shows the workflow works. It is not an accuracy measurement.
-- **In progress:** Phase 4 compares the agent with two baselines under rules fixed in advance. Its paid-run safeguards (Milestone 4.2) are merged and pass their tests on Windows and Linux. Paid execution is still disabled in code, and turning it on is a separate, deliberate step.
+- **In progress:** Phase 4 compares the agent with two baselines under rules fixed in advance. Its paid-run safeguards (Milestone 4.2) are merged and pass their tests on Windows and Linux, and the first baseline, fixed rules with no model (Milestone 4.3), is built. Paid execution is still disabled in code, and turning it on is a separate, deliberate step.
 
 This is an independent learning and portfolio project. All data is synthetic, authentication is simulated, and nothing here is production software.
 
@@ -134,12 +134,13 @@ How each stage works, and what it may and may not claim, is in the design docume
 | Evaluation harness (Milestone 4.1) | Implemented and tested with stand-in model clients. No evaluation has run yet |
 | Paid-run safeguards (Milestone 4.2) | Implemented and tested offline, merged in PR #14. Paid execution is disabled in code until it is deliberately turned on |
 | Linux CI for the spending tests | Implemented: runs on every pull request and every push to `main`. All 151 spending tests passed on Linux for the merge of PR #14 |
-| Deterministic and one-shot baselines | Planned (Milestones 4.3 and 4.4) |
+| Deterministic baseline (Milestone 4.3) | Implemented and tested offline. Run on the four development cases, whose outputs have not been scored yet |
+| One-shot baseline | Planned (Milestone 4.4) |
 | Evaluation cases 005–008 and the holdout cases | Planned |
 | Evaluation results | None yet |
 | Documentation authoring, QA, GitHub delivery, cloud deployment | Not started. See [Roadmap](#roadmap) |
 
-- **Implemented and tested:** the code exists and its automated tests pass. The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,079 passed and 1 skipped. The skipped test needs permission to create symbolic links.
+- **Implemented and tested:** the code exists and its automated tests pass. The last full run, on 2026-12-19 on Windows 11 with Python 3.13, gave 1,120 passed and 1 skipped. The skipped test needs permission to create symbolic links.
 - **Demonstrated:** it ran for real at least once. That says nothing about accuracy.
 - **Planned:** designed or scheduled, with no code yet.
 
@@ -313,6 +314,20 @@ To print the agent's first message, the briefing that code assembles from the bu
 
 It stops after printing the briefing. It makes no API call and creates nothing, not even the output folder.
 
+### Run the deterministic baseline on a prepared case
+
+```powershell
+.\.venv\Scripts\python.exe scripts\baseline_deterministic.py --bundle work\case-001 --output work\case-001-deterministic
+```
+
+It applies fixed rules, with no model and no API call, and writes `run.json`, `report.json` and `report.md` to the output folder. It prints one line:
+
+```text
+{"type": "deterministic_run", "status": "report_accepted", "classification": "intended_change", "output": "case-001-deterministic"}
+```
+
+The same bundle gives the same files every time.
+
 ### Paid runs
 
 Paid execution is disabled in this version. Every command that would call the Claude API refuses, sends nothing, and exits with code 2:
@@ -343,7 +358,7 @@ Phase 4 asks where the agent adds value. The rules were fixed before any results
 
 | Method | What it is |
 |---|---|
-| Deterministic baseline | Rules over the comparison, the test results, the PR text and the docs. No model. It reports locations and a classification, and proposes no fixes |
+| Deterministic baseline | Fixed rules over the comparison, the coverage record, the PR text and the docs. No model. It reports locations and a classification, and proposes no fixes. Its rules and limits are in [design/evaluation.md](design/evaluation.md#the-deterministic-baseline-43) |
 | One-shot baseline | One Claude call with no tools and structured output, using the same model and effort as the agent |
 | Investigation agent | The tool-using loop described above, with its report rules and limits |
 
@@ -451,7 +466,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 - Evaluations need a clean working tree, and a manifest of hashes is checked on resume, scoring and export.
 - Trial records are written atomically, and every trial ends in an explicit state. A trial whose request may have been sent but got no answer is marked `uncertain` and never retried.
 - Scoring and export refuse any mismatch between trial records and the spending ledger, in either direction.
-- Development and holdout cases are kept apart. Holdouts are written after the freeze.
+- Development and holdout cases are kept apart. Holdouts are written after the freeze, and their answer keys stay outside this public repository until the holdout evaluation is complete.
 
 ## Known limitations
 
@@ -459,7 +474,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 - **Code cannot check completeness or correctness.** It cannot confirm that a report accounts for every difference, or that a proposed fix is right. Recall and human review measure that.
 - **Prompt-injection resistance is untested.** It rests on the tool design described above until case 005 measures it.
 - **The freeze check is only partial.** It confirms that the freeze tag is in the history of the commit being run, but not that nothing frozen changed after the tag.
-- **Holdout answer keys are protected by procedure.** The plan commits them with the cases, so keeping them unread until scoring is a procedure, not a technical control.
+- **Holdout answer keys are protected by procedure.** They stay outside the repository until the holdout evaluation is complete, and Git ignores them so that one is not committed by accident. The harness does not yet refuse a holdout run while a key is present.
 - **The spending ledger covers one clone,** and limits the estimate, not the bill. A ledger cut short exactly at an entry boundary still reads as whole, and only an exported copy shows the difference. Ambiguous reconciles can count a run twice, never zero times. Durability through a power cut is untested.
 - **The full suite has run only on Windows.** On Linux, only the spending tests have run, in CI. Nothing has run in a container yet.
 
@@ -468,7 +483,7 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 **Phase 4: evaluated v1 (in progress)**
 1. Activate paid runs, now that Milestone 4.2 is merged: decide on a spend limit on the provider's side, check the price table, turn paid execution on in a commit of its own, make one smoke run, and compare its estimate with the provider's console.
 2. Cases 005–008.
-3. Milestone 4.3, the deterministic baseline, and Milestone 4.4, the one-shot baseline.
+3. Milestone 4.4, the one-shot baseline. Milestone 4.3, the deterministic baseline, is built.
 4. Milestone 4.5: the development evaluation, at most one tuning round, and the freeze.
 5. Milestone 4.6: the holdouts, run once.
 6. Milestone 4.7: a report regenerated from committed records, including a human review of evidence.
@@ -494,11 +509,12 @@ Their estimated cost, $0.68 in total, is reported separately from the Phase 4 bu
 src/skerry/            The Skerry Findings API
 docs/                  Its documentation: quickstart, authentication, API reference, roles and permissions
 openapi/openapi.json   Its committed OpenAPI document
-scripts/               Case builder, evidence pipeline, agent, report rules, scoring, evaluation harness,
-                       spending gate and docs checks
+scripts/               Case builder, evidence pipeline, agent, deterministic baseline, report rules, scoring,
+                       evaluation harness, spending gate and docs checks
 agent/                 The agent's system prompt and settings
 evals/cases/           Development cases: base commit, patch, PR description, answer key
-evals/holdout/         Reserved for holdout cases, which are written after the freeze
+evals/holdout/         Reserved for holdout cases, written after the freeze. Their keys stay out of Git until
+                       the holdout evaluation is complete
 evals/SCORING.md       How reports are scored
 evals/observe.json     What the pipeline observes: identities, state to reset, time and output limits
 design/                Design documents: comparer, agent, evaluation

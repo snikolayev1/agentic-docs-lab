@@ -13,9 +13,9 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). Paid execution stays off until the owner activates it. 4.3 (deterministic baseline) built on `phase-4/deterministic-baseline`, for review |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
-| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README approved by the owner on 2026-12-19 and proposed in its own PR. Reproducible results and the publication review wait for Phase 4 |
+| Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`). Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
 The demo and the evaluated version are different claims. A working demo says nothing about accuracy.
 
@@ -1478,13 +1478,44 @@ The owner committed the review fixes as `c670e9b` and merged PR #14 as `246d2da`
 
 **Full suite on `main` (`246d2da`), before the README change:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1079 passed and 1 skipped (the link test), in 5 min 25 s.
 
+### 2026-12-19, publication review
+
+Before making the repository public, the owner asked for a review of every commit, branch, tag, PR, workflow run and repository setting. It was read-only: nothing was changed, no history was rewritten, and no holdout file or answer key was opened.
+
+- **No blockers.** No real secret in any of the 40 commits: the `sk-ant-` strings are four test placeholders, and the bearer tokens are Skerry's synthetic ones. No file was ever deleted, no binary was ever committed, and `.env` never was. Every author and committer address is GitHub's noreply one. No employer material, local path or file name from the private references appears in history, PR text or CI logs. CI has no secrets, artifacts or caches, and its logs mask only GitHub's own job token.
+- **The owner's decisions.** Publish. Keep the history and the review-session references in this log. Defer a license and hashed dependencies to their own milestones. The owner updates the repository description, which claimed authoring, QA and PR creation, makes the repository public and configures the GitHub security settings.
+- **Holdout answer keys** stay outside the public repository until the holdout evaluation is complete (owner's decision). Recorded in `CLAUDE.md` and `design/evaluation.md`. `.gitignore` now ignores `answer.json` under `evals/holdout/`, and a test checks that it does and that development keys are not ignored. The harness does not yet refuse a holdout run while a key is present: that belongs to 4.6.
+- **`evals/holdout/README.md`** still listed `answer.json` among a holdout case's committed files. With the owner's permission to read and change that one file, and nothing else under `evals/holdout/`, it now states the policy: keys stay on the owner's machine until the scored holdout evaluation is exported, Git ignores them, and the harness check comes in 4.6. Only that file's guard test was rerun; no full suite was needed for a documentation change.
+
+### 2026-12-19, 4.3: the deterministic baseline
+
+`scripts/baseline_deterministic.py` is the first of the two baselines: fixed rules, no model, nothing spent. Its rules and limits are in `design/evaluation.md`, "The deterministic baseline (4.3)". In short: an invalid investigation gives no report; when nothing differs, `classification_when_nothing_differs()` decides; a PR that denies any behavior change while behavior changed is `potential_regression`; otherwise a change counts as described when the PR names its endpoint (by path if the PR names any path, otherwise by resource word) and, for an access change, a role. An undescribed access change beside a described one is `potential_regression` (clarification 2). Locations are the access lines in the docs sections that name the endpoint.
+
+**Decisions**
+- **The baseline checks its own report** with `report_rules.check_report`. A report that breaks a rule is not written, and the run ends `report_rejected`. The harness scores it with `check_rules` as well, as the design says.
+- **Its own renderer.** `report.md` says it was written by fixed rules. The agent's renderer says "Written by an agent", and the baseline does not import the agent's module, so it has no path to the spending gate or the key.
+- **`test-results.json` is not used.** The information table allowed it. No rule needed it, and the table now says so.
+- **The harness** runs it as the unpaid method `deterministic`, with its rules' hash in the manifest's method configuration and the script among the hashed files. `oneshot` is still refused until 4.4.
+
+**How it was built**
+- The 35 baseline tests and the 3 harness tests were written before the code. Against a stub baseline, 33 of the 35 failed. The two that passed don't test behavior: one checks the source for a model client, the other checks the fixture's constants. Against the unchanged harness, the 3 harness tests failed with "the deterministic method is built in milestone 4.3, not yet". Process note: I wrote the baseline before running the new tests for the first time, so the failing run was against a stub, not a run before the code existed.
+- **Broken copies: 18 written, 16 caught at first.** The two missed were real gaps: the self-check was covered only by a harness test, and no fixture had an access word inside a code block. With a test added for each, **18 of 18 are caught**. The broken copies cover: denials ignored, precedence removed, role not required, path list not enforced, method ignored, path boundary dropped, coverage rule bypassed, committed contract not checked, uncompared behavior treated as compared, invalid evidence used, own report not checked, code fences read as prose, access lines not preferred, undocumented endpoints dropped, a time in `run.json`, a fix proposed, the harness skipping `check_rules`, and the harness still refusing the method.
+- **On real bundles.** Development cases 001–004 were prepared afresh in a scratch folder and run twice each. Every report passed the report rules, and both runs gave byte-identical files. Classifications: case-001 `intended_change`, case-002 `potential_regression` (its PR says "No behavior changes."), case-003 `no_change_detected` (all changed lines ran), case-004 `needs_clarification`. They were **not scored**: scoring reads the answer keys, and that is 4.5's job. I wrote the rules with the four PR texts and comparisons in view, never the keys, so the development results will not be blind for this baseline. The holdouts are.
+- **Observed, not changed:** on case-002 the baseline also cites `after/docs/authentication.md` line 39, a 401 sentence in a section whose code example uses the PATCH path. It is probably a false alarm. The owner decided to leave it until 4.5's tuning round, so the evaluation shows the baseline's real limits rather than an early fix.
+
+**README and `CLAUDE.md`.** `CLAUDE.md` gains the owner's rule to keep `README.md` accurate when a milestone materially changes capabilities, architecture, evaluation results, limitations, setup or roadmap status, but not for every minor change. Following it, the README now shows 4.3 in its status, getting started, evaluation methods, limitations, roadmap and layout.
+
+**Full suite:** `.\.venv\Scripts\python.exe -m pytest -q` gave 1120 passed and 1 skipped (the link test), in 5 min 43 s, on the final tree. It was 1079 and 1 on `main`: 37 baseline tests, 3 harness tests for the baseline and 1 for the `.gitignore` rule are new, and the refusal test now covers only `oneshot`.
+
+**Not verified:** the baseline's accuracy. Its development outputs are scored in 4.5, and only the holdouts are blind for it.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner reviews and merges the README pull request.
-2. After the merge, the owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console. Then cases 005–008.
-3. 4.3 deterministic baseline (using `classification_when_nothing_differs()`), 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts, 4.7 report.
+1. The owner reviews and merges the 4.3 pull request.
+2. The owner: the provider-side limit decision, a price check, the commit that turns paid execution on, one run on case-001, and a comparison with the Console.
+3. Cases 005–008, then 4.4 one-shot baseline, 4.5 development evaluation and freeze, 4.6 holdouts (with the harness check that no holdout key is present during a run), 4.7 report.
 
 Later: containers and Azure, kept possible through portability, with no Azure dependency yet.
 
@@ -1496,4 +1527,4 @@ Later: containers and Azure, kept possible through portability, with no Azure de
 - [ ] Before Phase 5: what the GitHub plan actually provides for a private repo (environment secrets, required reviewers, branch protection, Actions minutes), and whether the planned approval-gated secret isolation is possible on it. Redesign the CI job if not.
 - [x] For the comparer design: how a result states its scope and what it left unexamined, so that `no_change_detected` can never be read as "nothing changed". Settled by the approved design: every comparison carries the tested scope and what was not examined, and no field means "unchanged". The agent's rule for `no_change_detected` is still to be confirmed in its design.
 - [ ] Python's `==` treats `1`, `1.0` and `true` as equal. The runner's `openapi.equal` and the supervisor's order check use it. Low impact for Skerry. The fix is to compare canonical JSON text, as the comparer does.
-- [ ] Before publication: choose a license (MIT or Apache-2.0).
+- [ ] Choose a license (MIT or Apache-2.0). Deferred by the owner on 2026-12-19, at the publication review, to its own milestone.

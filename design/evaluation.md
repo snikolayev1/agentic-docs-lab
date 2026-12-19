@@ -21,7 +21,7 @@ Where does the investigation agent add value over capable conventional automatio
 6. **Holdouts.**
    - The system is frozen before any holdout is created.
    - A separate Fable session drafts their patches.
-   - Their answer keys stay outside the evaluation environment.
+   - Their answer keys stay outside the repository, which is public, until the holdout evaluation is complete (owner's decision, 2026-12-19).
    - Nothing is tuned after their results are seen.
 7. **Observe access.** `read_file` on `observe/` is hardened in 4.1. Legitimate evidence access must keep working.
 
@@ -47,16 +47,41 @@ Every method starts from the same prepared bundle, the output of `scripts/prepar
 | `change.diff` | Full text | Full text | In the briefing when under 12 KB. Otherwise its file list, and `read_file` |
 | Comparison summary | Reads `comparison.json` itself | The same briefing as the agent | The briefing |
 | Full `comparison.json` | Yes | No, only the briefing's summary | On request, through `read_file` and the group tools |
-| Observations in `observe/` | Through `comparison.json` | No | On request, through `get_behavior_group` and `get_observation` |
+| Observations in `observe/` | Through `comparison.json`: it quotes the lines the comparison points to | No | On request, through `get_behavior_group` and `get_observation` |
 | `after/docs` | All files | All files, in the context | On request, through `read_file` and `search_files` |
 | `after/src` | No | The files the diff changes, in the context | On request |
 | `before/` and tests | No | No | On request |
-| `test-results.json` | Yes | The failing tests, in full | The briefing's summary, then on request |
+| `test-results.json` | Allowed. Its rules do not use it | The failing tests, in full | The briefing's summary, then on request |
 | `coverage.json`: which changed lines ran | Reads it itself | The same briefing section as the agent | The briefing, then on request |
 | `observe/<version>/lines.json`: every line that ran | Through `coverage.json` | No | On request, through `read_file` |
 | Answer keys, `SCORING.md`, credentials, the log | Never | Never | Never |
 
 The two model methods differ in how they get information, not in what they may get. The agent chooses what to read. The one-shot baseline gets a fixed selection chosen by code. Every byte of its context is recorded, so the selection can be checked.
+
+## The deterministic baseline (4.3)
+
+`scripts/baseline_deterministic.py` answers the first question: what do fixed rules conclude from the same evidence? It reads `pr.md`, `comparison.json`, `coverage.json` and `after/docs`, and it never proposes a fix. Its rules, in order:
+
+1. **Evidence.** An invalid investigation gives no report, by the check the agent uses (`bundle_tools.evidence_problems`).
+2. **Nothing differs.** If behavior and both parts of the specification were compared and nothing differs, `classification_when_nothing_differs()` decides: `no_change_detected` only if every changed line ran, otherwise `needs_clarification`. If something was not compared, or a committed OpenAPI document does not match its code, `needs_clarification`.
+3. **A denial.** Something differs, and a PR line says there is no behavior change ("No behavior changes.", "pure refactor"...): `potential_regression`.
+4. **Behavior not compared**, but the specification differs: `needs_clarification`.
+5. **Described changes.** A changed endpoint is described when the PR names it: by its path when the PR names any path (with its method, if the PR writes one), otherwise by its resource word. An access change, one where a 401 or 403 appears on either side, also needs the PR to name a role.
+   - Every change described: `intended_change`.
+   - Some described, and an access change not described: `potential_regression` (clarification 2).
+   - Otherwise: `needs_clarification`.
+6. **Locations.** For each changed endpoint, the docs sections that name its path, or, if no docs line names it, whose heading names its resource. In those sections, the lines about access for an access change, otherwise the lines that name the endpoint. Lines inside code blocks are never locations. An endpoint that no docs line names is listed under `undocumented`.
+
+Its findings are `confirmed`, with the observation lines that `comparison.json` points to as evidence. The baseline checks its own report with `report_rules.check_report`. A report that breaks a rule is not written, and the run ends `report_rejected`. The harness also scores its reports with `check_rules`. Its outputs hold no time and no path, so the same bundle gives the same bytes every time.
+
+**Its limits, which the report also lists under `not_examined`:**
+- It matches text. It does not judge what the PR, the docs or the observations mean.
+- A sentence that limits its own scope, such as "Access to assets does not change", is neither a denial nor a description.
+- A PR that names a resource word describes every endpoint of that resource, unless it names paths.
+- A permission table, or a sentence that describes an operation in other words, is not found as a location. A code example in a section can make a whole conceptual section count as about an endpoint.
+- It does not read the source, the tests, `test-results.json` or `before/`.
+
+**How it was built.** Test-first on the hand-made shop bundle and variants of it: 37 tests, and 18 broken copies, each caught. The rules were written with the four development PR texts and comparisons in view, never their answer keys. Its outputs on those four cases were read but not scored: scoring belongs to Milestone 4.5.
 
 ## Cases
 
@@ -217,13 +242,14 @@ What a paid trial cost is counted by the spending ledger, not by its status ("Pa
 
 **What the harness does not guarantee.** 4.2 added one process at a time and a reservation before each run's first request ("Paid runs"). These remain:
 - That the freeze holds. The tag check passes for any later commit, whatever changed after the tag.
-- That holdout keys stay unread. The plan keeps them in the repository, so this rests on a promise.
+- That holdout keys stay unread. They are kept outside the public repository until the holdout evaluation is complete, and `.gitignore` ignores `answer.json` under `evals/holdout/`, so one is not committed by accident. The harness does not yet refuse a holdout run while a key is present: that check belongs to Milestone 4.6.
 - A time limit on the test runs inside case preparation.
 - That a report accounts for every difference, or that a proposed fix is true. Code checks citations and the report rules. Recall and the human review measure the rest.
 
 **Methods**
 - A method writes the agent's `run.json` shape, and `report.json` if it has a report. The agent is wired in.
-- `deterministic` and `oneshot` are refused by name until 4.3 and 4.4.
+- `deterministic` runs `scripts/baseline_deterministic.py`. It is unpaid, so it runs while paid execution is off, and its rules' hash is in the manifest.
+- `oneshot` is refused by name until 4.4.
 - Methods whose reports were not checked when accepted are scored with `check_rules`. That covers the one-shot baseline, and the deterministic baseline too.
 
 **`observe/` hardening.** In `observe/`, `read_file` opens only:
@@ -306,7 +332,7 @@ Each answer is checked against its prediction and the price table: its token cou
 2. Then the tag `phase-4-freeze` covers the prompts, settings, report rules, deterministic rules and scorer.
 3. The holdouts are drafted after the tag:
    - The Fable session drafts the patches, and the owner writes or approves the PR texts and keys.
-   - Their commit comes after the tag.
+   - Their commit comes after the tag. It holds the cases, not the keys: the keys are committed only after every holdout trial has finished and been exported.
    - This session builds and scores them without reading `evals/holdout/` until results are final.
 4. Each holdout runs 3 trials per method, once. Nothing frozen changes afterwards. If something must change, it is recorded and its results are labelled post hoc.
 
