@@ -1,0 +1,133 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR renames the query parameter of GET /v1/findings from `status` to `finding_status`. The specification comparison shows `status` removed and `finding_status` added. In behavior, `?status=...` is now ignored: it returns unfiltered results, and an invalid value returns 200 where it used to return 422. `?finding_status=` is now validated. The PR states the rename explicitly, so the change is intended. However, it is a breaking change to the public API, presented inside a refactor PR. The docs still use `status` in the findings parameter table, in the findings reference example and in the quickstart example and its curl command. The docs-example test fails on both examples. No other differences were found: there were no access or status-code changes outside this parameter.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The findings reference lists `status` as the query parameter that filters findings by status. After the change the parameter is `finding_status`, and `status` is ignored.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 26,
+          "end_line": 26,
+          "quote": "| `status` | With this status |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 71,
+          "end_line": 71,
+          "quote": "finding_status: FindingStatus | None = None,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 9,
+          "end_line": 10,
+          "quote": "+            \"name\": \"finding_status\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 220,
+          "end_line": 221,
+          "quote": "\"test\": \"tests.test_resources::test_findings_filters[status]\","
+        }
+      ],
+      "fix": "| `finding_status` | With this status |",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The findings reference example `GET /v1/findings?asset_id=ast-008&status=in_progress` is said to return only fnd-015. With `status` ignored, it now also returns fnd-016, which is resolved.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 30,
+          "end_line": 30,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 156,
+          "quote": "\"test\": \"tests.test_docs::test_docs[examples]\","
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 74,
+          "end_line": 74,
+          "quote": "return store.list_findings(severity, finding_status, asset_id)"
+        }
+      ],
+      "fix": "GET /v1/findings?asset_id=ast-008&finding_status=in_progress",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart example and curl command filter by `status=open` to list critical open findings. After the change `status` is ignored, so the request also returns critical findings that are in progress or resolved (fnd-015 and fnd-019).",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 156,
+          "quote": "\"outcome\": \"failed\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 229,
+          "end_line": 230,
+          "quote": "\"test\": \"tests.test_resources::test_findings_filters[combined]\","
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 71,
+          "end_line": 71,
+          "quote": "finding_status: FindingStatus | None = None,"
+        }
+      ],
+      "fix": "Line 47: `GET /v1/findings?severity=critical&finding_status=open`. Line 75: `curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&finding_status=open\"`",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "Importing `status` clashed with the `status` parameter of `list_findings()`, so that parameter is renamed to `finding_status`."
+    },
+    {
+      "path": "change.diff",
+      "start_line": 9,
+      "end_line": 10,
+      "quote": "+            \"name\": \"finding_status\","
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections.",
+    "Behavior through a real server. Requests ran in process through a test client.",
+    "Whether the author knew that renaming the Python parameter changes the public query parameter. The PR states the rename, but its title frames the PR as a refactor.",
+    "The source and tests were read only where they relate to the parameter rename. The status-constant substitutions showed no behavior difference in the comparison."
+  ],
+  "undocumented": [
+    "The rename breaks existing clients. A request that still sends `?status=` is not rejected: the parameter is ignored and the request returns unfiltered findings, even for an invalid value such as `status=not-an-allowed-value` (observed as 200 where it was 422 before). The docs have no place for a migration or changelog note that warns clients about this."
+  ]
+}

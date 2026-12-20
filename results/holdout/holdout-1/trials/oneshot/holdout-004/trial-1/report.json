@@ -1,0 +1,71 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: GET /health now returns a `version` field next to `status` for all five tested identities, and the status code (200) is unchanged. The OpenAPI Health schema gained a required `version` string. The pull request describes exactly this change and says the endpoint stays public, which matches the unchanged 200 responses. One doc example is now wrong: the quickstart health check response shows only `{\"status\": \"ok\"}`, and the docs-examples test fails on that line. No other doc place describes the health response body. Not verified: the exact response bodies in comparison.json, which are not shown here; the source and the failing test show the new body.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The quickstart example says GET /health returns {\"status\": \"ok\"}. The after version also returns `version`.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 26,
+          "end_line": 34,
+          "quote": "{\"status\": \"ok\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 41,
+          "end_line": 41,
+          "quote": "return Health(status=\"ok\", version=API_VERSION)"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 18,
+          "end_line": 18,
+          "quote": "API_VERSION = \"0.1.0\""
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 14,
+          "end_line": 14,
+          "quote": "version: str"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"status\\\": \\\"ok\\\", \\\"version\\\": \\\"0.1.0\\\"}"
+        }
+      ],
+      "fix": "Replace line 33 of docs/quickstart.md with: {\"status\": \"ok\", \"version\": \"0.1.0\"}",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "`GET /health` now returns `version` next to `status`, for example `{\"status\": \"ok\", \"version\": \"0.1.0\"}`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "The endpoint stays public"
+    }
+  ],
+  "not_examined": [
+    "Raw comparison.json request and response bodies, including the exact before and after health bodies; only the summary was available.",
+    "Authorization was tested only for anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections was not reset or captured.",
+    "Requests ran in process without a server, so server URLs were not exercised.",
+    "The full openapi/openapi.json and the test files other than the diff and the failing test record were not provided."
+  ],
+  "undocumented": [
+    "No doc describes the fields of the GET /health response, or says that `version` equals `info.version` in the OpenAPI document. Readers such as deploy-script authors would not learn of the new field except through the quickstart example."
+  ]
+}

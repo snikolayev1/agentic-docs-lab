@@ -1,0 +1,8 @@
+{
+  "exported_at": "2026-12-20T17:42:03Z",
+  "head_seq": 150,
+  "ledger_id": "1fb7727fc00e193eb2996f1fedfb2548",
+  "length": 56862,
+  "sha256": "ab84446e1f847e1c8d2718c5adf101b551e1b3b008db93cce8a9a8d092351cfc",
+  "type": "spending_ledger_copy"
+}

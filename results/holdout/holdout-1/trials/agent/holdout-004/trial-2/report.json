@@ -1,0 +1,71 @@
+{
+  "classification": "intended_change",
+  "summary": "GET /health now returns {\"status\": \"ok\", \"version\": \"0.1.0\"} instead of {\"status\": \"ok\"}, and the OpenAPI Health schema adds a required string `version`. This is what the PR describes. The status code is still 200 for every tested identity, including anonymous and invalid-token, so the endpoint stays public as the PR says. The only doc text that no longer holds is the example response in quickstart.md. The docs' own example check (test_docs[examples]) fails on that example. No other page in the docs shows the health response body. The pages that call /health public are still correct.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The quickstart's example response for GET /health shows the body as {\"status\": \"ok\"}. The API now also returns a `version` field.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 30,
+          "end_line": 34,
+          "quote": "{\"status\": \"ok\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 157,
+          "quote": "\"message\": \"docs/quickstart.md:26: GET /health\\n  body differs\\n    docs say:     {\\\"status\\\": \\\"ok\\\"}\\n    API returned: {\\\"status\\\": \\\"ok\\\", \\\"version\\\": \\\"0.1.0\\\"}\""
+        },
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "{\"body\":{\"status\":\"ok\",\"version\":\"0.1.0\"}"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 48,
+          "end_line": 48,
+          "quote": "+    return Health(status=\"ok\", version=API_VERSION)"
+        }
+      ],
+      "fix": "{\"status\": \"ok\", \"version\": \"0.1.0\"}",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "- `GET /health` now returns `version` next to `status`, for example `{\"status\": \"ok\", \"version\": \"0.1.0\"}`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "- The endpoint stays public"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 3,
+      "end_line": 3,
+      "quote": "{\"body\":{\"status\":\"ok\",\"version\":\"0.1.0\"},\"headers\":{\"content-type\":\"application/json\"},\"id\":\"GET /health as anonymous\",\"outcome\":\"response\",\"state_changes\":[],\"status\":200,\"type\":\"observation\"}"
+    }
+  ],
+  "not_examined": [
+    "Only the five configured identities were tested (anonymous, invalid-token, Viewer, SecurityReader, SecurityAdmin). Other roles were not.",
+    "Requests ran in process through a test client, not against a real server. The curl command in the quickstart was not run.",
+    "State was reset and captured only for the assets and findings collections.",
+    "The run had no isolation (Isolation: none).",
+    "Whether the version string will be kept in step with future releases was not checked. It is a hard-coded constant, API_VERSION = \"0.1.0\"."
+  ],
+  "undocumented": [
+    "No doc page says what the `version` field in the GET /health response means. It is the API version, the same value as `info.version` in the OpenAPI document, and deploy scripts can use it to tell which build answered. A sentence next to the quickstart health check, or a reference page for /health, could say this."
+  ]
+}

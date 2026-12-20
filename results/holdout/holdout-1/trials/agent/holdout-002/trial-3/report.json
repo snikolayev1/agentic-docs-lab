@@ -1,0 +1,41 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The PR splits authenticate() so it checks a missing header and an unknown token one after the other. Both paths raise the same 401 through a new helper, _unauthorized(), with the same detail and WWW-Authenticate header as before. The comparison sent 2125 planned requests as anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, and none differed. The before and after specifications are also identical. Coverage shows all 14 changed executable lines ran (all_reached). The 401 section in after/docs/authentication.md (lines 37-50) still matches the after source: same status, `WWW-Authenticate: Bearer` and detail \"Missing or invalid bearer token\". I found no doc that needs to change. This reflects only the checks that ran. It does not prove nothing changed.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "change.diff",
+      "start_line": 11,
+      "end_line": 14,
+      "quote": "    return HTTPException("
+    },
+    {
+      "path": "change.diff",
+      "start_line": 13,
+      "end_line": 13,
+      "quote": "        detail=\"Missing or invalid bearer token\","
+    },
+    {
+      "path": "change.diff",
+      "start_line": 14,
+      "end_line": 14,
+      "quote": "        headers={\"WWW-Authenticate\": \"Bearer\"},"
+    },
+    {
+      "path": "coverage.json",
+      "start_line": 67,
+      "end_line": 67,
+      "quote": "\"result\": \"all_reached\","
+    }
+  ],
+  "not_examined": [
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin. For example, a header with a non-Bearer scheme or a malformed Authorization header may not have been varied in the plan.",
+    "Coverage counts whole lines, not branches, so it cannot show that both 401 branches (no credentials and unknown token) ran in each version. The anonymous and invalid-token identities were tested, which makes it likely that both did.",
+    "State outside the assets and findings collections, which was not reset or captured.",
+    "Server-level behavior: requests ran in process through a test client, not against a server.",
+    "Reversed and shuffled runs, which count only through the supervisor's order check.",
+    "The doc example checks were not run by me. I relied on test-results.json, which reports 68 passed."
+  ],
+  "undocumented": []
+}

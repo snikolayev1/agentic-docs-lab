@@ -1,0 +1,41 @@
+{
+  "classification": "intended_change",
+  "cost_usd": 0,
+  "decisions": {
+    "denial": null,
+    "described": [
+      "GET /health"
+    ],
+    "differences": [
+      "GET /health"
+    ],
+    "not_described": [],
+    "pr_names_paths": true,
+    "rule": "5 every change is described in the PR"
+  },
+  "format": 1,
+  "method": "deterministic",
+  "outputs": [
+    "report.json",
+    "report.md",
+    "run.json"
+  ],
+  "reason": null,
+  "report_attempts": [
+    {
+      "accepted": true,
+      "attempt": 1,
+      "problems": []
+    }
+  ],
+  "rules_sha256": "0c5fb50f8f9e357c264f132c5f6d0c51421502bc5da11f7f17864e1c0f5cecca",
+  "status": "report_accepted",
+  "turns": 0,
+  "type": "deterministic_run",
+  "usage": {
+    "cache_read": 0,
+    "cache_write": 0,
+    "input": 0,
+    "output": 0
+  }
+}

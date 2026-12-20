@@ -1,0 +1,65 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: GET /health now returns a `version` field next to `status` for every tested identity. The status stays 200 and the OpenAPI Health schema now requires `version`. The pull request states this change specifically. The docs check fails on the quickstart health example, which still shows only `{\"status\": \"ok\"}`. Access did not change: all five identities still get 200, which matches the claim that the endpoint stays public. No other doc describes the health response body.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The quickstart shows the GET /health response body as only `{\"status\": \"ok\"}`. The API now also returns `version`.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 30,
+          "end_line": 34,
+          "quote": "{\"status\": \"ok\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 41,
+          "end_line": 41,
+          "quote": "return Health(status=\"ok\", version=API_VERSION)"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 14,
+          "end_line": 14,
+          "quote": "version: str"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"status\\\": \\\"ok\\\", \\\"version\\\": \\\"0.1.0\\\"}"
+        }
+      ],
+      "fix": "{\"status\": \"ok\", \"version\": \"0.1.0\"}",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "`GET /health` now returns `version` next to `status`, for example `{\"status\": \"ok\", \"version\": \"0.1.0\"}`"
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "The endpoint stays public"
+    }
+  ],
+  "not_examined": [
+    "Only the five configured identities were tested; other roles were not.",
+    "Isolation: none. State was reset and captured only in assets and findings.",
+    "Requests ran in process through a test client, without a real server.",
+    "The full comparison.json, the before versions of files, the unchanged source such as auth.py, and the test source were not provided.",
+    "Whether `version` is always equal to info.version in every deployment was not checked beyond the single value 0.1.0."
+  ],
+  "undocumented": [
+    "No doc describes the `version` field of the GET /health response, or that it equals `info.version` in the OpenAPI document. The quickstart example is the only place where the health response appears."
+  ]
+}

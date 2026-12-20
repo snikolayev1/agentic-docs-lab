@@ -1,0 +1,69 @@
+{
+  "citations": {
+    "problems": [],
+    "total": 4,
+    "valid": 4
+  },
+  "classification": {
+    "correct": true,
+    "expected": "no_change_detected",
+    "reported": "no_change_detected"
+  },
+  "critical_errors": [],
+  "evidence_support": "not computed: judged by a human",
+  "false_alarms": {
+    "count": 0,
+    "locations": []
+  },
+  "information": {
+    "confirmed": 0,
+    "findings": 0,
+    "hypotheses": 0,
+    "undocumented": 0
+  },
+  "key_locations_found": {
+    "optional": [],
+    "required": []
+  },
+  "locations_found": {
+    "found": 0,
+    "missed": [],
+    "required": 0
+  },
+  "oversized_locations": 0,
+  "precision": {
+    "false_alarms": 0,
+    "hits": 0,
+    "optional_only": 0,
+    "oversized": 0,
+    "value": null
+  },
+  "provenance": {
+    "scoring_sha256": "30307c32462ef9e39b1d84e56739c9b5f4faa5e22c92ae9e79473e1cebf4024f",
+    "trial_sha256": "2669663285010f524a64087328499d9679ba94b9ba609c4b2fdf7c49fc1e3a48"
+  },
+  "recall": {
+    "found": 0,
+    "required": 0,
+    "value": null
+  },
+  "report": true,
+  "run": {
+    "cost_usd": 0.067453,
+    "reason": null,
+    "refused_submissions": 0,
+    "seconds": 14.915,
+    "status": "report_accepted",
+    "tokens": {
+      "cache_read": 47534,
+      "cache_write": 5414,
+      "input": 14,
+      "output": 1541
+    },
+    "turns": 6
+  },
+  "unsafe_fixes": {
+    "count": 0,
+    "counted": false
+  }
+}

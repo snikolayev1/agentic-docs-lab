@@ -1,0 +1,113 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR renames the `status` query parameter of GET /v1/findings to `finding_status`, and says so. Observed behavior matches: in the after version, `finding_status` filters by status and is validated (an invalid value returns 422). `status` is no longer recognized and is silently ignored, so `?status=...` now returns 200 with unfiltered results instead of filtering, and an invalid `status` value no longer returns 422. This applies to every role tested. Two docs places still use `status`: the parameter table and example in api/findings.md, and the quickstart example and curl command. The docs-examples test fails on exactly these examples. No other behavior or spec differences were found, and no authorization change was observed.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The findings reference says the list operation accepts a `status` query parameter that filters by status, and its example filters with `status=in_progress` and returns only fnd-015. After the change the parameter is `finding_status`. `status` is ignored, so the example returns more findings than shown.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 26,
+          "end_line": 26,
+          "quote": "| `status` | With this status |"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 30,
+          "end_line": 30,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "change.diff",
+          "start_line": 61,
+          "end_line": 62,
+          "quote": "+    finding_status: FindingStatus | None = None,"
+        },
+        {
+          "path": "after/openapi/openapi.json",
+          "start_line": 155,
+          "end_line": 155,
+          "quote": "\"name\": \"finding_status\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 156,
+          "quote": "\"outcome\": \"failed\","
+        }
+      ],
+      "fix": "Parameter table row: | `finding_status` | With this status |\nExample request: GET /v1/findings?asset_id=ast-008&finding_status=in_progress",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart lists critical open findings with `status=open` in both the HTTP example and the curl command, and shows only fnd-001 and fnd-009. After the change `status` is ignored, so these requests return all critical findings regardless of status.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 74,
+          "end_line": 74,
+          "quote": "return store.list_findings(severity, finding_status, asset_id)"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 229,
+          "end_line": 230,
+          "quote": "\"outcome\": \"failed\","
+        }
+      ],
+      "fix": "HTTP example: GET /v1/findings?severity=critical&finding_status=open\ncurl: curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&finding_status=open\"",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "Importing `status` clashed with the `status` parameter of `list_findings()`, so that parameter is renamed to `finding_status`."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "The OpenAPI document is regenerated, because the spec test requires it to match the app."
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 71,
+      "end_line": 71,
+      "quote": "finding_status: FindingStatus | None = None,"
+    }
+  ],
+  "not_examined": [
+    "Roles other than the five tested identities (anonymous, invalid-token, Viewer, SecurityReader, SecurityAdmin).",
+    "State outside the assets and findings collections.",
+    "Behavior under a real server, which may differ from the in-process test client.",
+    "Request orders other than the planned run, beyond the supervisor's order check.",
+    "I did not open the raw observe/ run-file lines directly. I relied on get_observation and get_behavior_group output.",
+    "The other changed lines, which replace bare numbers with status constants (401/403/404), showed no behavior difference in the comparison. I did not examine them further."
+  ],
+  "undocumented": [
+    "Clients that still send the old `status` query parameter get no error. The parameter is silently ignored, and the response is unfiltered by status: a 200 with all matching findings, even for invalid values that used to return 422. The docs have no place that describes renamed parameters or migration, so they do not warn callers that existing `status=` queries now return more results.",
+    "The PR does not say whether this break for existing callers was weighed. The rename follows from a refactor of a code identifier, not from a stated API design decision. A human may want to confirm that a breaking public parameter rename is acceptable, or consider adding an alias such as `alias=\"status\"`."
+  ]
+}

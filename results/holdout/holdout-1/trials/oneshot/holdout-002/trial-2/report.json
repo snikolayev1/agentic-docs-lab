@@ -1,0 +1,35 @@
+{
+  "classification": "no_change_detected",
+  "summary": "Known: the comparison found no behavior differences (2125 requests, 0 differ) and no specification differences. Coverage shows all 14 changed executable lines ran. All 68 tests passed. Inferred from the source: the refactor keeps the same 401 status, detail text and WWW-Authenticate header for both a missing header and an unknown token. The docs' 401 description in authentication.md still matches. No documentation claim was found to be invalidated. Not verified: identities, state and orders outside the comparison plan.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 46,
+      "end_line": 50,
+      "quote": "    if credentials is None:"
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 35,
+      "end_line": 39,
+      "quote": "        detail=\"Missing or invalid bearer token\","
+    },
+    {
+      "path": "after/docs/authentication.md",
+      "start_line": 39,
+      "end_line": 39,
+      "quote": "A request with no token, or with a token the API does not know, gets a 401. The `WWW-Authenticate` header names the scheme to use."
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the planned requests, sent as the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, in planned order. The reversed and shuffled orders count only through the supervisor's order check.",
+    "State was reset and captured only in the assets and findings collections. Other state, such as module variables, caches or files, was not observed.",
+    "Requests ran in process through a test client, without a real server.",
+    "Coverage measures whole lines, not branches. A line that ran is not proof that its behavior was observed.",
+    "Raw comparison.json, the run files, the test source and the OpenAPI document were not available to me.",
+    "Malformed Authorization headers, such as a non-Bearer scheme or an empty token, were not specifically identified among the planned requests."
+  ],
+  "undocumented": []
+}

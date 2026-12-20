@@ -1,0 +1,36 @@
+{
+  "bundle_sha256": "7b891c037c97a01f8da0d3609bb857224b4d1d45808ea6b51dd083bd84c1f8d5",
+  "case": "holdout-001",
+  "error": null,
+  "evaluation": "holdout-1",
+  "finished_at": "2026-12-19T23:37:01+00:00",
+  "format": 1,
+  "ledger": {
+    "counted_usd": "0.122844",
+    "estimated_cost_usd": "0.122844",
+    "ledger_id": "1fb7727fc00e193eb2996f1fedfb2548",
+    "reserve_seq": 137,
+    "run": "eval/holdout/holdout-1/oneshot/holdout-001/trial-3",
+    "settle_seq": 138
+  },
+  "manifest_sha256": "4a058ec73a8e34c2ca7a29270b8e0ab229073ffb410344876e6b66f9e0306a5c",
+  "max_cost_usd": 2.0,
+  "method": "oneshot",
+  "outputs": {
+    "context.md": "9373799065e843b517132782e90120d78a6e4b89eab1ce194aa507faf73afbd3",
+    "report.json": "0fc362294fae309cecc72300c22d783d92128e28d7ec5abaf37f337309e58c19",
+    "report.md": "045fa63d7af859259e0b71cde3ca6857ac8cc47e8436d3834c570f6566abc66e",
+    "request.json": "dfd8aeb76b9d09845e7d6199211fbf82e5f8b87a2cf7673c2bf7c64470c09753",
+    "response.json": "4d5a899f3ddef891b838a593f1ecb10670e12c7216e61dc209e9fd2eec187744",
+    "run.json": "df49842f09101cdf0add80ce2161b607ef78c4afa8faa2e81c2094bde31312d0"
+  },
+  "paid": true,
+  "run_status": "report_accepted",
+  "split": "holdout",
+  "started_at": "2026-12-19T23:36:37+00:00",
+  "status": "finished",
+  "stop_reason": null,
+  "trial": 3,
+  "type": "trial",
+  "wall_seconds": 23.779
+}

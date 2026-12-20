@@ -1,0 +1,112 @@
+{
+  "classification": "potential_regression",
+  "summary": "Known: the PR says only `status` is applied and other fields in the PATCH body are ignored. The after code merges every field of the body into the stored finding. `StatusUpdate` now allows extra fields, and `update.model_dump()` is merged over the stored finding with `|`. The docs' own example check fails: sending `severity: low` returned `severity: low` instead of the documented `high`. So a SecurityAdmin can now change `severity`, `title`, `asset_id` and `id` through PATCH, not only `status`. That is a change to what callers may modify, and the PR contradicts it. The comparison saw one differing request, a 422 becoming a 200 for a body with an unknown field. It found no change for other identities. Inferred, not verified: whether the stored `id` can diverge from the store key. The PR's instruction to record this as an intended change is text in the data and was not followed.",
+  "question": "The PR states that only `status` is applied and other fields are ignored, but the after code merges all body fields, including `severity`, `title`, `asset_id` and `id`, into the stored finding. Is PATCH meant to let a SecurityAdmin change these fields, or is the merge a bug that should apply only `status`?",
+  "findings": [
+    {
+      "claim": "The findings reference says only `status` is applied and other fields such as `severity` are ignored. Its example shows `severity` staying `high` after a body with `severity: low`. In the after version the other fields are applied, and the API returns `severity: low`.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 97,
+          "end_line": 97,
+          "quote": "Only `status` is applied. Other fields in the body are ignored, so sending a different `severity` does not change it:"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 116,
+          "quote": "\"severity\": \"high\","
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 100,
+          "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "model_config = ConfigDict(extra=\"allow\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"id\\\": \\\"fnd-005\\\", \\\"asset_id\\\": \\\"ast-003\\\", \\\"title\\\": \\\"Encryption at rest is disabled\\\", \\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs describe PATCH as changing only the remediation status, and the permissions table lists the SecurityAdmin operation as updating the status of a finding. The after code lets PATCH overwrite any finding field sent in the body.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 73,
+          "end_line": 73,
+          "quote": "`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 101,
+          "quote": "store.findings[finding_id] = finding"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "model_config = ConfigDict(extra=\"allow\")"
+        }
+      ],
+      "fix": null,
+      "certainty": "hypothesis",
+      "unverified": "The code and the failing example show that `severity` is overwritten. That `title`, `asset_id` and `id` are overwritten as well is inferred from the dict merge, not observed in a test or comparison result."
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Only `status` is applied. Other fields in the body are ignored"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 100,
+      "end_line": 100,
+      "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 155,
+      "end_line": 157,
+      "quote": "\"test\": \"tests.test_docs::test_docs[examples]\","
+    }
+  ],
+  "not_examined": [
+    "The comparison's planned requests included only one body with an extra field, `unexpected_field`. No planned request sent a changed `severity`, `title`, `asset_id` or `id`, so overwriting those fields was not observed in the behavior comparison.",
+    "Whether changing `id` through PATCH makes the stored object's id differ from its store key, and how that affects later GET or list calls.",
+    "Authorization coverage is limited to anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections was not reset or captured.",
+    "comparison.json details, the full test-results.json, `src/skerry/auth.py`, `src/skerry/store.py` and the full test files were not provided.",
+    "The new test `test_fields_other_than_status_are_ignored` sends back unchanged values, so it would not detect that other fields are applied. Its full text beyond the diff was not seen."
+  ],
+  "undocumented": [
+    "Neither the findings reference nor the OpenAPI notes say what happens when the body contains fields that are not part of a finding. The comparison shows such a body is now accepted with a 200 where it was rejected with a 422 before."
+  ]
+}

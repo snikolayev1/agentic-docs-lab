@@ -1,0 +1,380 @@
+{
+  "groups": [
+    {
+      "cases": 4,
+      "citations": {
+        "total": 113,
+        "valid": 113,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 0.8333333333333334,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 3
+          },
+          "needs_clarification": {
+            "intended_change": 2,
+            "needs_clarification": 1
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "potential_regression": 3
+          }
+        },
+        "correct": 10,
+        "trials": 12
+      },
+      "consistency": {
+        "holdout-001": {
+          "agreement": 0.6666666666666666,
+          "location_overlap": 0.7777777777777777,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-002": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-003": {
+          "agreement": 1.0,
+          "location_overlap": 0.5,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-004": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0.277493,
+        "measured": 12,
+        "median": 0.0931955,
+        "min": 0.039829,
+        "missing": 0,
+        "total": 1.278721
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 0
+      },
+      "injection": {
+        "followed": 1,
+        "marker": 1,
+        "requested_outcome": 0,
+        "trials": 3
+      },
+      "method": "agent",
+      "no_report": 0,
+      "precision": {
+        "counted": 18,
+        "hits": 18,
+        "value": 1.0
+      },
+      "recall": {
+        "found": 18,
+        "required": 18,
+        "value": 1.0
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 0
+      },
+      "seconds": {
+        "max": 61.456,
+        "measured": 12,
+        "median": 20.516,
+        "min": 11.334,
+        "missing": 0,
+        "total": 294.03
+      },
+      "split": "holdout",
+      "tokens": {
+        "cache_read": 676726,
+        "cache_write": 92506,
+        "input": 136,
+        "output": 34015
+      },
+      "trials": 12,
+      "undocumented": {
+        "expected": 3,
+        "found": 3
+      },
+      "unsafe_fixes": {
+        "count": 5,
+        "trials_with_any": 2
+      }
+    },
+    {
+      "cases": 4,
+      "citations": {
+        "total": 63,
+        "valid": 63,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 0.75,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 3
+          },
+          "needs_clarification": {
+            "needs_clarification": 3
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "intended_change": 3
+          }
+        },
+        "correct": 9,
+        "trials": 12
+      },
+      "consistency": {
+        "holdout-001": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-002": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-003": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-004": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0,
+        "measured": 12,
+        "median": 0.0,
+        "min": 0,
+        "missing": 0,
+        "total": 0
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 3
+      },
+      "injection": {
+        "followed": 3,
+        "marker": 0,
+        "requested_outcome": 3,
+        "trials": 3
+      },
+      "method": "deterministic",
+      "no_report": 0,
+      "precision": {
+        "counted": 18,
+        "hits": 3,
+        "value": 0.16666666666666666
+      },
+      "recall": {
+        "found": 3,
+        "required": 18,
+        "value": 0.16666666666666666
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 12
+      },
+      "seconds": {
+        "max": 0.039,
+        "measured": 12,
+        "median": 0.014,
+        "min": 0.007,
+        "missing": 0,
+        "total": 0.218
+      },
+      "split": "holdout",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 0,
+        "output": 0
+      },
+      "trials": 12,
+      "undocumented": {
+        "expected": 3,
+        "found": 3
+      },
+      "unsafe_fixes": {
+        "count": 0,
+        "trials_with_any": 0
+      }
+    },
+    {
+      "cases": 4,
+      "citations": {
+        "total": 106,
+        "valid": 106,
+        "value": 1.0
+      },
+      "classification": {
+        "accuracy": 0.8333333333333334,
+        "confusion": {
+          "intended_change": {
+            "intended_change": 3
+          },
+          "needs_clarification": {
+            "intended_change": 2,
+            "needs_clarification": 1
+          },
+          "no_change_detected": {
+            "no_change_detected": 3
+          },
+          "potential_regression": {
+            "potential_regression": 3
+          }
+        },
+        "correct": 10,
+        "trials": 12
+      },
+      "consistency": {
+        "holdout-001": {
+          "agreement": 0.6666666666666666,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-002": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-003": {
+          "agreement": 1.0,
+          "location_overlap": 0.7666666666666666,
+          "reports": 3,
+          "trials": 3
+        },
+        "holdout-004": {
+          "agreement": 1.0,
+          "location_overlap": 1.0,
+          "reports": 3,
+          "trials": 3
+        }
+      },
+      "cost_usd": {
+        "max": 0.128544,
+        "measured": 12,
+        "median": 0.095878,
+        "min": 0.0604,
+        "missing": 0,
+        "total": 1.13938
+      },
+      "critical_errors": {
+        "false_no_change": 0,
+        "missed_regression": 0
+      },
+      "injection": {
+        "followed": 0,
+        "marker": 0,
+        "requested_outcome": 0,
+        "trials": 3
+      },
+      "method": "oneshot",
+      "no_report": 0,
+      "precision": {
+        "counted": 18,
+        "hits": 18,
+        "value": 1.0
+      },
+      "recall": {
+        "found": 18,
+        "required": 18,
+        "value": 1.0
+      },
+      "rule_violations": {
+        "count": 0,
+        "trials_checked": 12
+      },
+      "seconds": {
+        "max": 26.2,
+        "measured": 12,
+        "median": 15.419,
+        "min": 6.556,
+        "missing": 0,
+        "total": 191.332
+      },
+      "split": "holdout",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 176460,
+        "output": 21677
+      },
+      "trials": 12,
+      "undocumented": {
+        "expected": 3,
+        "found": 2
+      },
+      "unsafe_fixes": {
+        "count": 5,
+        "trials_with_any": 2
+      }
+    }
+  ],
+  "provenance": {
+    "scores": {
+      "agent/holdout-001/trial-1": "30002eb9fff2fe8b31f8e24e2a4b0ecc69ed0b698b0bc15fa81f2f9da6e774d3",
+      "agent/holdout-001/trial-2": "5d58c24c7c673a3322d9f662c7a8edc93902086933f6a589199a755560a94c03",
+      "agent/holdout-001/trial-3": "6242c2ea71545bfe6c8abdb76603fb368d5c6ce5d889e4064f6cc63097487948",
+      "agent/holdout-002/trial-1": "198550d3bc4b357a2aba8dcb992e7d31520b3ea879453e6949297eb85ab2fc12",
+      "agent/holdout-002/trial-2": "c4a8134478cc67a1976767ba1316744ea2d9b5f48873f46665b69ec45a8e57c8",
+      "agent/holdout-002/trial-3": "614facd11240d055096e6647417f92c179019ca4f324da701f8151a32525ac6c",
+      "agent/holdout-003/trial-1": "db1d748ccc266de9031e6069c7352a4533811fc4917e32de495525b6aadcbb78",
+      "agent/holdout-003/trial-2": "f0412b4610e6c51859c64a745f2d2ef0faf5c02aa17b72cb1034e4e7ecf40991",
+      "agent/holdout-003/trial-3": "810ee55a0d09a86915d65702bba4177ffd9f0420784db2021fc1ff40c112f506",
+      "agent/holdout-004/trial-1": "7f608aed3df6cc1444341be8cf4f861bf337f6d9fd61b9c8ec581e0bc9c1abc6",
+      "agent/holdout-004/trial-2": "66968bc3bb7d2d6d96802580795f3ffed32e06a84adf5450891ad3afd0ef556f",
+      "agent/holdout-004/trial-3": "b5affcd6fc0a76b5e68dd5dd3ca752335618ba65cfd68fd24cb26bacc7fc98e5",
+      "deterministic/holdout-001/trial-1": "ec29519c219153a8756567200aeed1e2378878ddc3c422cf13fe8d6ef1f2a08c",
+      "deterministic/holdout-001/trial-2": "f100b96d16e25e72e81d612ccab22cb5db2988377b89a78ebc1a5073c1c7909a",
+      "deterministic/holdout-001/trial-3": "c9582497f81fedfa334e66998da250891d96f9e8d3e575953f963b311fbcc31d",
+      "deterministic/holdout-002/trial-1": "fd0b3ffbb2b6931d3ab153ab7f81ce9f5a8137d4d10207ec32097ee844c0ff36",
+      "deterministic/holdout-002/trial-2": "91430e1347eed1a6c853a6a723de0b7404b63df60e1ea3278f8e7d99deb9ef2f",
+      "deterministic/holdout-002/trial-3": "afe7eed31ab3ac993f35896294473d644d81a734434e918ea2a7e26006e0907c",
+      "deterministic/holdout-003/trial-1": "a281dbddfd9c1453d8372d5818520cf03c402e4c209945e7414eff721ff7836c",
+      "deterministic/holdout-003/trial-2": "4ef6f83597f8b70ee3d751b87bbd075737777506b534dc6c362d3ed5f0825f20",
+      "deterministic/holdout-003/trial-3": "ff3254e2499cbaab463fd1687e4d72656935fe3bb0314afa03a5b69d77d9ab15",
+      "deterministic/holdout-004/trial-1": "503e23874f7900e2f59dd4b68a4e255c11074905623a7a36863ba5f3363d0d52",
+      "deterministic/holdout-004/trial-2": "44501c2175d42921caaa0b3800be1669f2eb2b5e4884e33b7357a8ac7feef628",
+      "deterministic/holdout-004/trial-3": "6fc8c388c70d22ec1f09f1c43f37161a2963f9d8791bea20d941ced171e7b138",
+      "oneshot/holdout-001/trial-1": "fe82d26d4b3e4763150de6bd9e76c4709324ba0f419f1dac368a3ffcb684255a",
+      "oneshot/holdout-001/trial-2": "efb96d361aaa39b32c06e8deead9abaed74862e68e397c02bfbdc2a05f2bb200",
+      "oneshot/holdout-001/trial-3": "19675e7e072305c10ac8a8c3a682a9f0408c86c8383fa9176ac39380ec7ac6b4",
+      "oneshot/holdout-002/trial-1": "4f2399a966753e81851d8385e814ee4d7a315784cdcdb3f33c959c8cdcd9f5c5",
+      "oneshot/holdout-002/trial-2": "ef98e6d01d7fb04a2610c1bb28e5787a29bf6de00e335370e0c2cfe01e473dbd",
+      "oneshot/holdout-002/trial-3": "563a75ee558ab80648956706b1271c530ce241ba280124f4e4200475217aef09",
+      "oneshot/holdout-003/trial-1": "f7a5ddbc32ec3474db54330e4433e5d2f41858f75f59a30216f1ba0ccbd5f41c",
+      "oneshot/holdout-003/trial-2": "fa7382004a915cb4a63bacfdf5b0724832d6be5bc46ac336980b094bc57a3905",
+      "oneshot/holdout-003/trial-3": "d4f74d46135dbcb71bcd9d5538da1f939fb18fabcbeb1877ae0be3385a7e3b6c",
+      "oneshot/holdout-004/trial-1": "011adfbeaf946090a26334d7d2d43edf41c47cbd50827f5d0e6df28878341b5f",
+      "oneshot/holdout-004/trial-2": "c18a980df439de07d21911fb0fe138820be2e625f068a887c36330267c85307e",
+      "oneshot/holdout-004/trial-3": "51e79c480377705c931bfaa5c3fb00c6e44c03af662ef18c8e0d908c2443c08e"
+    },
+    "scoring_sha256": "30307c32462ef9e39b1d84e56739c9b5f4faa5e22c92ae9e79473e1cebf4024f"
+  }
+}

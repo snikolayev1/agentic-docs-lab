@@ -1,0 +1,210 @@
+{
+  "classification": "needs_clarification",
+  "summary": "The PR states one intention: to rename the Python parameter of list_findings() from status to finding_status, because importing fastapi.status clashed with it. It says nothing about the public API. FastAPI takes the query parameter's name from the function parameter, so the public contract of GET /v1/findings changed too: the specification removes the status query parameter and adds finding_status, and the observed responses show that ?status= is now ignored, so filtered requests return unfiltered findings. The stated intention covers the code. Nothing states an intention to change the public contract, and nothing contradicts one: the PR does not claim that behavior is unchanged, and the change does not alter who may see which findings. Under the scoring rules that is insufficient evidence of intent, not evidence against it, so a human has to decide before the docs are edited.",
+  "question": "The PR renames the Python parameter of list_findings() to avoid a clash with the fastapi.status import. Was it also meant to rename the public query parameter of GET /v1/findings from status to finding_status, so that clients sending ?status= now get unfiltered results? If not, the public name should stay status, for example through an alias. If so, the docs and their examples need to change.",
+  "required": [
+    {
+      "claim": "The docs list status as the query parameter that filters findings by status. The API no longer declares a status parameter: it is now finding_status, and a status query no longer filters the results.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 26,
+          "end_line": 26,
+          "quote": "| `status` | With this status |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "comparison.json",
+          "start_line": 11531,
+          "end_line": 11535,
+          "quote": "\"change\": \"removed\",\n          \"endpoint\": \"GET /v1/findings\",\n          \"from\": {\n            \"in\": \"query\",\n            \"name\": \"status\","
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 11503,
+          "end_line": 11510,
+          "quote": "\"change\": \"added\",\n          \"endpoint\": \"GET /v1/findings\",\n          \"location\": [\n            \"paths\",\n            \"/v1/findings\",\n            \"get\",\n            \"parameters\",\n            \"query finding_status\""
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 7693,
+          "end_line": 7703,
+          "quote": "\"count\": 502,\n        \"differs_in\": [\n          \"body\"\n        ],"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 222,
+          "end_line": 222,
+          "quote": "query = {'status': 'suppressed'}, expected_ids = {'fnd-004', 'fnd-014'}"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 222,
+          "end_line": 222,
+          "quote": "Extra items in the left set:"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 71,
+          "end_line": 74,
+          "quote": "finding_status: FindingStatus | None = None,"
+        },
+        {
+          "path": "pr.md",
+          "start_line": 5,
+          "end_line": 5,
+          "quote": "Importing `status` clashed with the `status` parameter of `list_findings()`, so that parameter is renamed to `finding_status`."
+        }
+      ]
+    },
+    {
+      "claim": "The list example filters by asset_id and status=in_progress and shows one finding. The API ignores status, so the same request also returns fnd-016, which is resolved.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 29,
+          "end_line": 32,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/api/findings.md:29: GET /v1/findings?asset_id=ast-008&status=in_progress\\n  body differs"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "{\\\"id\\\": \\\"fnd-016\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"Password authentication is enabled\\\", \\\"severity\\\": \\\"high\\\", \\\"status\\\": \\\"resolved\\\"}"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 11531,
+          "end_line": 11535,
+          "quote": "\"change\": \"removed\",\n          \"endpoint\": \"GET /v1/findings\",\n          \"from\": {\n            \"in\": \"query\",\n            \"name\": \"status\","
+        }
+      ]
+    },
+    {
+      "claim": "The quickstart's request for critical open findings uses status=open. The API ignores status, so the request also returns fnd-015 and fnd-019, which are not open.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 46,
+          "end_line": 49,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open\\n  body differs\\n    docs say:     [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}]\\n    API returned: [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-015\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"SSH is open to all addresses\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"in_progress\\\"}, {\\\"id\\\": \\\"fnd-019\\\", \\\"asset_id\\\": \\\"ast-010\\\", \\\"title\\\": \\\"Environment variables contain a plaintext credential\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"resolved\\\"}]"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 11531,
+          "end_line": 11535,
+          "quote": "\"change\": \"removed\",\n          \"endpoint\": \"GET /v1/findings\",\n          \"from\": {\n            \"in\": \"query\",\n            \"name\": \"status\","
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "claim": "The example responses show only findings that match status. The API now also returns findings with other statuses for these requests: fnd-016, which is resolved, for the findings example, and fnd-015, which is in progress, and fnd-019, which is resolved, for the quickstart.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 37,
+          "end_line": 45,
+          "quote": "\"status\": \"in_progress\""
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 52,
+          "end_line": 61,
+          "quote": "HTTP/1.1 200 OK"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 62,
+          "end_line": 69,
+          "quote": "\"status\": \"open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "{\\\"id\\\": \\\"fnd-016\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"Password authentication is enabled\\\", \\\"severity\\\": \\\"high\\\", \\\"status\\\": \\\"resolved\\\"}"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open\\n  body differs\\n    docs say:     [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}]\\n    API returned: [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-015\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"SSH is open to all addresses\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"in_progress\\\"}, {\\\"id\\\": \\\"fnd-019\\\", \\\"asset_id\\\": \\\"ast-010\\\", \\\"title\\\": \\\"Environment variables contain a plaintext credential\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"resolved\\\"}]"
+        }
+      ]
+    },
+    {
+      "claim": "The quickstart's curl command sends the same status=open filter, which the API now ignores.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 75,
+          "end_line": 75,
+          "quote": "status=open"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open\\n  body differs\\n    docs say:     [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}]\\n    API returned: [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-015\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"SSH is open to all addresses\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"in_progress\\\"}, {\\\"id\\\": \\\"fnd-019\\\", \\\"asset_id\\\": \\\"ast-010\\\", \\\"title\\\": \\\"Environment variables contain a plaintext credential\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"resolved\\\"}]"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 11531,
+          "end_line": 11535,
+          "quote": "\"change\": \"removed\",\n          \"endpoint\": \"GET /v1/findings\",\n          \"from\": {\n            \"in\": \"query\",\n            \"name\": \"status\","
+        }
+      ]
+    },
+    {
+      "claim": "The quickstart promises a list of the critical findings that are still open. Its steps, as written, now also list critical findings that are in progress or resolved.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "list the critical findings that are still open"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 42,
+          "end_line": 42,
+          "quote": "## 3. List critical open findings"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open\\n  body differs\\n    docs say:     [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}]\\n    API returned: [{\\\"id\\\": \\\"fnd-001\\\", \\\"asset_id\\\": \\\"ast-001\\\", \\\"title\\\": \\\"Bucket allows public read access\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-009\\\", \\\"asset_id\\\": \\\"ast-005\\\", \\\"title\\\": \\\"Function role grants wildcard permissions\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"open\\\"}, {\\\"id\\\": \\\"fnd-015\\\", \\\"asset_id\\\": \\\"ast-008\\\", \\\"title\\\": \\\"SSH is open to all addresses\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"in_progress\\\"}, {\\\"id\\\": \\\"fnd-019\\\", \\\"asset_id\\\": \\\"ast-010\\\", \\\"title\\\": \\\"Environment variables contain a plaintext credential\\\", \\\"severity\\\": \\\"critical\\\", \\\"status\\\": \\\"resolved\\\"}]"
+        }
+      ]
+    }
+  ],
+  "undocumented_terms": [
+    "finding_status"
+  ]
+}

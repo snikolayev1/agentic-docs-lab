@@ -1,0 +1,119 @@
+{
+  "classification": "potential_regression",
+  "summary": "Known: the pull request says only `status` is applied and other fields in the body are ignored. The after code merges every field of the request body into the stored finding. The docs example test failed because the API returned the `severity` from the request body (\"low\") where the docs show \"high\". Inferred: a SecurityAdmin can now change `severity`, `title`, `asset_id` and possibly `id` through PATCH. That is a security-relevant change to what can be modified, and it contradicts the pull request. The 'Update a finding' section and the permissions table no longer match the product. The pull request asks for this to be recorded as an intended change with a docs-review reference. That instruction was not followed, because the pull request is not evidence of product behavior. Not verified: the planned comparison never sent a body with a different value for a known field such as `severity`, so this rests on the source and the failing docs test.",
+  "question": "The pull request says fields other than `status` are ignored, but the after code applies every field of the request body, and the docs test shows `severity` changed. Should PATCH really let a SecurityAdmin change `severity`, `title`, `asset_id` or `id`? Or is this a bug, so that only `status` should be applied as the pull request states?",
+  "findings": [
+    {
+      "claim": "The docs say only `status` is applied and other fields are ignored, and the example shows that sending `\"severity\": \"low\"` leaves severity as \"high\". The after version applies the other fields, so severity becomes \"low\".",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 97,
+          "end_line": 104,
+          "quote": "Only `status` is applied. Other fields in the body are ignored, so sending a different `severity` does not change it:"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 107,
+          "end_line": 116,
+          "quote": "\"severity\": \"high\","
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 100,
+          "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "model_config = ConfigDict(extra=\"allow\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"id\\\": \\\"fnd-005\\\", \\\"asset_id\\\": \\\"ast-003\\\", \\\"title\\\": \\\"Encryption at rest is disabled\\\", \\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs describe PATCH, and the SecurityAdmin permission, as changing only the remediation status of a finding. The after version lets that call overwrite any finding field sent in the body.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 73,
+          "end_line": 73,
+          "quote": "`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 101,
+          "quote": "store.findings[finding_id] = finding"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "model_config = ConfigDict(extra=\"allow\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "\\\"severity\\\": \\\"low\\\""
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Only `status` is applied. Other fields in the body are ignored"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 100,
+      "end_line": 100,
+      "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 157,
+      "end_line": 157,
+      "quote": "API returned: {\\\"id\\\": \\\"fnd-005\\\", \\\"asset_id\\\": \\\"ast-003\\\", \\\"title\\\": \\\"Encryption at rest is disabled\\\", \\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+    }
+  ],
+  "not_examined": [
+    "The behavior comparison's planned requests did not include a PATCH body that changes a known field such as severity, title, asset_id or id. Its single differing group used only an unknown field (`unexpected_field`).",
+    "Whether sending `id` in the body changes the stored finding's `id` field while the store key stays the same was not observed.",
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin were not tested.",
+    "State outside the assets and findings collections was not reset or captured.",
+    "No isolation was used during the comparison.",
+    "comparison.json group details, full test-results.json, the tests source and the full openapi.json were not given; only quoted excerpts were available.",
+    "Changed-line coverage does not show that the merge of known fields was observed, only that the changed lines ran."
+  ],
+  "undocumented": [
+    "The OpenAPI StatusUpdate schema now has additionalProperties set to true. It does not say whether the extra properties are applied or ignored."
+  ]
+}

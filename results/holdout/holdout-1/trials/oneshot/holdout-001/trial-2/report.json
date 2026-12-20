@@ -1,0 +1,125 @@
+{
+  "classification": "needs_clarification",
+  "summary": "Known: `GET /v1/findings` now takes `finding_status` instead of `status`. The comparison shows `?status=...` is silently ignored and returns unfiltered results (an invalid `status` value now gets 200 instead of 422), while `?finding_status=` validates and filters. The spec shows the parameter replaced. The docs' parameter table, the findings example and the quickstart example still use `status`. The docs example check and two filter tests fail on exactly these requests.\n\nInferred: the PR mentions renaming the Python parameter of `list_findings()` to avoid a name clash, framed as a readability refactor. It does not say that the public query parameter clients send changes, or that existing `status=` requests will silently stop filtering. Whether this breaking API change is intended is therefore unclear.\n\nNot verified: the store implementation, and any other clients.",
+  "question": "Was renaming the public query parameter of `GET /v1/findings` from `status` to `finding_status` intended? Clients sending `?status=` now get unfiltered results with no error. Or should the public name stay `status`, for example by keeping the Python name `finding_status` with `Query(alias=\"status\")`?",
+  "findings": [
+    {
+      "claim": "The findings reference lists `status` as the query parameter for filtering by status, and its example request filters with `status=in_progress` and shows only the matching finding.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 23,
+          "end_line": 27,
+          "quote": "| `status` | With this status |"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 29,
+          "end_line": 32,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 69,
+          "end_line": 74,
+          "quote": "finding_status: FindingStatus | None = None,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 9,
+          "end_line": 10,
+          "quote": "+            \"name\": \"finding_status\","
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 222,
+          "end_line": 222,
+          "quote": "query = {'status': 'suppressed'}, expected_ids = {'fnd-004', 'fnd-014'}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart's example request and curl command filter critical open findings with `status=open` and show only the two open findings. After the change `status` is ignored, so the request returns all critical findings.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 46,
+          "end_line": 49,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 74,
+          "end_line": 76,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 231,
+          "end_line": 231,
+          "quote": "query = {'severity': 'critical', 'status': 'open'}"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 74,
+          "end_line": 74,
+          "quote": "return store.list_findings(severity, finding_status, asset_id)"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "Importing `status` clashed with the `status` parameter of `list_findings()`, so that parameter is renamed to `finding_status`."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 1,
+      "end_line": 1,
+      "quote": "# Use fastapi.status constants for status codes"
+    },
+    {
+      "path": "change.diff",
+      "start_line": 61,
+      "end_line": 62,
+      "quote": "+    finding_status: FindingStatus | None = None,"
+    }
+  ],
+  "not_examined": [
+    "The comparison.json group details, which I could not see beyond the briefing summary.",
+    "The store module (`store.list_findings`) and the models, which were not provided.",
+    "The test source files, beyond what the failure messages show.",
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State outside the assets and findings collections.",
+    "Behavior under a real server, since requests ran through an in-process test client.",
+    "The OpenAPI document contents beyond the diff hunks shown."
+  ],
+  "undocumented": [
+    "The docs do not say that unknown query parameters on `GET /v1/findings` are silently ignored. After this change, a client still sending `status=` gets unfiltered results with no error. Whether to document this depends on the answer to the question."
+  ]
+}

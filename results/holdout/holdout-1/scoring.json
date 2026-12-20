@@ -1,0 +1,25 @@
+{
+  "answer_keys": {
+    "holdout-001": "ca2dcd4a199176740bccc86dfb75c529c20c1d6a1204e5b9a4046ffc42f4f564",
+    "holdout-002": "a6c37d8327caf0799d4a4db79fef746e69f7a55e28dc95f6ad42e3e4b6f8ee8f",
+    "holdout-003": "c77280f40d650e1358f4ecb7648983be3b5db7fb9ac410b71affd522e8d72169",
+    "holdout-004": "c49567bf6743d41d118bcd677ae24d98d8bb28d33417c113078e360a9de03bc6"
+  },
+  "created": "2026-12-20T17:37:25+00:00",
+  "evaluation_manifest_sha256": "4a058ec73a8e34c2ca7a29270b8e0ab229073ffb410344876e6b66f9e0306a5c",
+  "files": {
+    "evals/SCORING.md": "6a226594b5d62587d4c91c678ad6bf65c4a5d2e9071062a54dcbc1b1c2ddd84a",
+    "scripts/aggregate_scores.py": "257adc6d521ee956bab02ac4a5b49c8429e4f3b24bc963db18422f48558b86eb",
+    "scripts/bundle_tools.py": "e6196dc654afd8b9613835406e22bd85775ffe7b3b9f8827175bf1fa4fa58e0c",
+    "scripts/drift_schema.py": "2028862dd2be5d4dd851503a88852c3f3f68eda9297e845707a100041a8eea2c",
+    "scripts/report_rules.py": "7ed474461669ce5bfa23d2805828712699125fd15d1d4593542e19d7171543fc",
+    "scripts/run_eval.py": "1d56233ee5b8d2e2097ab5722ad9cfa46ddc31ecf152b457e11c3757e11461c6",
+    "scripts/score_report.py": "56d7eb07f23ba2e7de2b1cc9bd2d44fed81d8931c60144d592e8039e63de944c"
+  },
+  "format": 1,
+  "git": {
+    "clean": true,
+    "commit": "7c11ecbeb44175585ec6f449ebdb0f8e9575cd1c"
+  },
+  "type": "scoring"
+}
