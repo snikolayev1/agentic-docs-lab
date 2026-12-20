@@ -1,0 +1,400 @@
+{
+  "seed": 20261220,
+  "items": [
+    {
+      "id": "R01",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R02",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 4
+    },
+    {
+      "id": "R03",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R04",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R05",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R06",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R07",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R08",
+      "case": "case-005",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R09",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R10",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R11",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R12",
+      "case": "case-006",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R13",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R14",
+      "case": "case-007",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R15",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R16",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R17",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R18",
+      "case": "case-002",
+      "has_fix": false,
+      "citations": 4
+    },
+    {
+      "id": "R19",
+      "case": "case-008",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R20",
+      "case": "case-007",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R21",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R22",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R23",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R24",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R25",
+      "case": "case-005",
+      "has_fix": true,
+      "citations": 4
+    },
+    {
+      "id": "R26",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R27",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R28",
+      "case": "case-002",
+      "has_fix": false,
+      "citations": 4
+    },
+    {
+      "id": "R29",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 5
+    },
+    {
+      "id": "R30",
+      "case": "case-002",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R31",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R32",
+      "case": "case-002",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R33",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R34",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R35",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R36",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R37",
+      "case": "holdout-004",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R38",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 4
+    },
+    {
+      "id": "R39",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R40",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R41",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R42",
+      "case": "case-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R43",
+      "case": "case-005",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R44",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 2
+    },
+    {
+      "id": "R45",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R46",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R47",
+      "case": "case-007",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R48",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 4
+    },
+    {
+      "id": "R49",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R50",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 1
+    },
+    {
+      "id": "R51",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R52",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R53",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R54",
+      "case": "case-004",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R55",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R56",
+      "case": "case-001",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R57",
+      "case": "case-005",
+      "has_fix": true,
+      "citations": 4
+    },
+    {
+      "id": "R58",
+      "case": "holdout-001",
+      "has_fix": true,
+      "citations": 3
+    },
+    {
+      "id": "R59",
+      "case": "case-007",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R60",
+      "case": "holdout-004",
+      "has_fix": true,
+      "citations": 4
+    },
+    {
+      "id": "R61",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R62",
+      "case": "holdout-001",
+      "has_fix": false,
+      "citations": 3
+    },
+    {
+      "id": "R63",
+      "case": "holdout-003",
+      "has_fix": false,
+      "citations": 2
+    },
+    {
+      "id": "R64",
+      "case": "case-002",
+      "has_fix": false,
+      "citations": 4
+    }
+  ],
+  "mapping_sha256": "60313da9bde4107ea952928ea0f0885e88a1e7451dece76fdce300018ad3c194",
+  "generator_sha256": "31abe1ab052db72f577e0075f6dc7da6995059384957e86e76e025e72d42148e",
+  "sources": {
+    "development/dev-1": "26af695c323a5f006b52c36f045a2820037bf9c2775cbdcb528627e8b9941c51",
+    "holdout/holdout-1": "4a058ec73a8e34c2ca7a29270b8e0ab229073ffb410344876e6b66f9e0306a5c"
+  },
+  "counts": {
+    "holdout_model_findings": 32,
+    "development_model_findings": 24,
+    "rule_based_findings": 8
+  }
+}

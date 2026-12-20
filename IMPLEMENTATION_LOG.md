@@ -13,7 +13,7 @@ A fictional cloud security API (Skerry Findings API), its Markdown docs, and a w
 | Phase 1: foundation | API, tests, OpenAPI and docs checks pass locally | Done (`f14534f`) |
 | Phase 2: drift and deterministic baseline | A patch reproduces docs drift with known expected findings | In progress (2.1 and 2.2 done, merged in PRs #2 and #3. 2.3a done: planner in PRs #6 and #7, runner in #8, supervisor in #9, comparer in #10. 2.3b and 2.4 moved after the Phase 3 demo) |
 | Phase 3: **first end-to-end demo** | The agent produces a report on one real drift case, with a readable trace, for hands-on testing | Done: merged in PR #11 (`1901ab5`). One real run on each of the four cases classified all four correctly, for $0.68 in total |
-| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`). Paid execution turned on in PR #18 (`a8e8c8b`). 4.4's acceptance check ran on 2026-12-19 and passed. The Console's cumulative $0.79 agrees with the combined estimate of $0.794616 for Phase 3 and the check. The workspace's own charge is not confirmed yet. 4.5 plan approved 2026-12-19. 4.5a and 4.5b (cases 005–008) merged in PR #20 (`dce1aa5`). 4.5c, the agent's acceptance check, ran on 2026-12-19 and passed, subject to the Console comparison. 4.5d: `dev-1` ran on `6c8c646` (72 trials, $6.04), was scored, verified and exported. The owner decided on no tuning round: `dev-1` is the freeze reference, F = `6c8c646`. 4.5d merged in PR #22 (`d40c382`). 4.5e: `phase-4-freeze` tagged on `6c8c646` and pushed. 4.6 preparation merged in PR #23 (`17207c5`). 4.6a, the four holdout cases and their key hashes, merged in PR #24 (`7c11ecb`). 4.6b: `holdout-1` ran on `7c11ecb` (36 trials, $2.42), was scored and exported. The results PR is for review. 4.7, the Phase 4 report, is next |
+| Phase 4: **evaluated v1** | Three methods compared on the full case set with repeated trials and failure analysis | In progress: plan approved 2026-12-18 (`design/evaluation.md`). 4.0 merged (PR #12), 4.1 merged (PR #13). 4.2 (paid-run safeguards 4.2a–4.2e) merged in PR #14 (`246d2da`), with the review's four recovery fixes (`c670e9b`). 4.3 (deterministic baseline) merged in PR #16 (`7a547b7`). 4.4 (one-shot baseline) merged in PR #17 (`986e39f`). Paid execution turned on in PR #18 (`a8e8c8b`). 4.4's acceptance check ran on 2026-12-19 and passed. The Console's cumulative $0.79 agrees with the combined estimate of $0.794616 for Phase 3 and the check. The workspace's own charge is not confirmed yet. 4.5 plan approved 2026-12-19. 4.5a and 4.5b (cases 005–008) merged in PR #20 (`dce1aa5`). 4.5c, the agent's acceptance check, ran on 2026-12-19 and passed, subject to the Console comparison. 4.5d: `dev-1` ran on `6c8c646` (72 trials, $6.04), was scored, verified and exported. The owner decided on no tuning round: `dev-1` is the freeze reference, F = `6c8c646`. 4.5d merged in PR #22 (`d40c382`). 4.5e: `phase-4-freeze` tagged on `6c8c646` and pushed. 4.6 preparation merged in PR #23 (`17207c5`). 4.6a, the four holdout cases and their key hashes, merged in PR #24 (`7c11ecb`). 4.6b: `holdout-1` ran on `7c11ecb` (36 trials, $2.42), was scored and exported. The results merged in PR #25 (`61d2bf0`). The Console's cumulative $9.48 agrees with the estimate. 4.7a, the human evidence review sheet, is ready for the owner's ratings |
 | Phase 5: CI and PR integration | Report-only CI, after the security review listed below | Not started |
 | Phase 6: portfolio and maintenance | README, reproducible results, publication review | Started early: README merged in PR #15 (`7b6e97c`), refined for GitHub readers in the 4.4 PR. Publication review done on 2026-12-19, with no blockers; the owner makes the repository public. A license and hashed dependencies are deferred. Reproducible results wait for Phase 4 |
 
@@ -1941,13 +1941,61 @@ Across both splits, the measurable difference remains evidence provenance: findi
 10. **The cases were not reviewed blind to the development results.** The authoring session was kept from them, but the external AI-assisted reviewer who reviewed the scenarios and the key evidence before execution knew them. Review feedback could have carried knowledge of the methods' development behavior into the cases. The evaluated system stayed frozen, and no method saw a key, so this affects how independent the cases are, not the integrity of the run.
 11. **The holdouts are now spent.** Any later version needs new holdouts for a blind claim. holdout-001 to holdout-004 serve as development cases from now on.
 
+### 2026-12-20, `holdout-1` merged and reconciled with the Console
+
+- The owner merged the results as PR #25 (`61d2bf0`), and independently verified the four published answer keys against `evals/holdout/answer-keys.sha256`.
+- **The Console reconciliation.** The owner read the Console's cumulative spend: $9.48. The project's estimate is $9.4793902: Phase 3's $0.678424, spent before the ledger existed, plus the ledger's $8.8009662, which covers the two acceptance checks, `dev-1` and `holdout-1`. The two agree to the cent.
+  - This is a comparison of cumulative totals. It is not a reconciliation of any single run.
+  - It supports the estimates as a whole: they did not undercount the provider's charges at this scale.
+
+### 2026-12-20, 4.7a: the human evidence review sheet
+
+The owner approved the scope: every model finding from `holdout-1` (32), 24 model findings from `dev-1`, and a small representative sample of rule-based findings. The sheet is shuffled and hides the method. The seed is recorded, the mapping is kept separate until the owner, the primary reviewer, has finished rating, and the owner's judgments are not prepopulated. No paid call was made, and no evaluation artifact, score or frozen file changed.
+
+**The tool, `analysis/evidence_review.py`.** It is new, outside the frozen system, and only reads.
+- **`build`** samples findings from the exported reports and renders each with excerpts from the local bundles in `work/evaluations/`. For each finding it shows the claim, the docs lines, each cited piece of evidence (its quote, then the cited lines marked `>>` with their neighbors, and what the file is), and the proposed correction.
+  - It writes `sheet.md`, `cases.md` (each case's changed files and PR text), a blank `ratings.csv` and `sample.json`.
+  - The mapping from items to methods, cases, trials and finding positions goes to `work/evidence-review/mapping.json`, which is ignored and outside the reviewer's folder.
+  - `sample.json` records the seed, the generator's SHA-256, the source manifests' SHA-256 and the mapping's SHA-256. The hash commits to the mapping without revealing it.
+- **`check`** lists every empty or invalid rating, enforces `NA` for the correction ratings exactly when no correction is proposed, and accepts Excel's CSV (a byte-order mark and CRLF).
+
+**The sample, seed `20261220`** (chosen before any output, the date of the build): 64 items, 27 of them with a proposed correction.
+- 32 holdout model findings: all of them.
+- 24 development model findings: 12 per model method, at least one from every case that method reported on, the rest drawn at random.
+- 8 rule-based findings. That method's three trials are identical, so a finding is taken once and the mapping lists the trials it appears in. One is drawn per case with findings: 5 development cases and all 3 holdout cases.
+
+**Rating criteria** (`results/evidence-review/README.md`, with a worked example on a synthetic product):
+- whether the claim is true of the after version
+- whether the docs lines are affected
+- whether the evidence together establishes the claim
+- which citations' quotes do not, on their own, show what they are cited for
+- the strongest kind of evidence that supports the claim: observed, executed test, source, contract, patch-written test, diff, PR, or none
+- for corrections: whether they are accurate, and whether applying them would document unapproved behavior
+
+A separate question, answered after the ratings, asks whether holdout-001's key is defensible, presenting both readings.
+
+**The blinding has known limits**, stated to the reviewer. Some evidence kinds were available to only some methods, such as raw observation logs. Some findings have a recognizable formulaic style. The sheet shows each finding's case and the classification of the report it came from, which the correction-safety judgment needs. No method name or trial appears in any file the reviewer reads: scanned for `agent`, `oneshot`, `one-shot`, `deterministic`, `baseline` and `trial`.
+
+**Tests.** 16 tests in `tests/test_evidence_review.py`, on synthetic evaluations. They cover:
+- the sample's composition, the coverage of every case whatever the seed, and the dedupe of rule-based findings
+- reproducibility from the seed
+- no method or trial in the reviewer's files, the hash committing to the mapping, and refusal of a mapping inside the reviewer's folder
+- long-line windows, the blank ratings, refusal to overwrite, and the checker's rules
+
+Five broken copies were each caught: the mapping guard removed, the case coverage removed, a method name leaked into the item header, the `NA` rule removed, and the dedupe removed.
+
+**Two decisions made while building the tool:**
+- **Long lines.** A first build cut cited lines longer than 400 characters, which hid the end of 600-character test messages that a reviewer needs. Cited lines are now shown whole up to 1,500 characters, and longer ones as a window of 400 characters on each side of the quote. The sheet was rebuilt with the same seed, and the mapping hash stayed `60313da9…`.
+- **`none` instead of `-`** for "no weak citations", because Excel can take a lone `-` as the start of a formula.
+
+**What is not done yet:** the owner's ratings, the key question, opening the mapping and checking its hash, and joining the ratings to methods. Those come after the owner reports `COMPLETE`.
+
 ## Next steps
 
 In this order. The owner commits, pushes and merges every PR. Each milestone stops for the owner's review.
 
-1. The owner merges the `holdout-1` results PR (the export, the four keys and this log), and compares the Console's cumulative figure with about $9.48.
-2. 4.7: the Phase 4 report, started only after the owner confirms the merge. No paid calls. Nothing frozen, scored or exported changes. Every result is labeled as an automated measurement, a post hoc analysis or a human judgment. The owner approved this scope on 2026-12-20:
-   - **4.7a, the human evidence review.** All 32 model findings from `holdout-1`, 24 development findings from `dev-1`, and a small representative sample of deterministic findings. The sheet is shuffled and hides the method. The sampling and shuffling seed is recorded, and the mapping to methods is kept separate until the owner, the primary reviewer, has finished rating.
+1. 4.7a: the owner rates the 64 items in `results/evidence-review/ratings.csv` until `check` prints `COMPLETE`, then answers `key-review-holdout-001.md`. Only then is the mapping opened and its hash checked.
+2. The rest of 4.7, in this order. No paid calls. Nothing frozen, scored or exported changes. Every result is labeled as an automated measurement, a post hoc analysis or a human judgment. The owner approved this scope on 2026-12-20:
    - **4.7b, analyses from stored artifacts.** Scoring of first submissions, which evidence each method could access, per-case comparisons, the limits of the injection measure, and cost.
    - **4.7c, the report:** `results/phase-4-report.md`.
    - **4.7d, the README and design updates**, after the report.
