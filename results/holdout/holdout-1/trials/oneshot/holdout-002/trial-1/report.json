@@ -1,0 +1,35 @@
+{
+  "classification": "no_change_detected",
+  "summary": "Known from the comparison: 2125 planned requests across five identities (anonymous, invalid-token, Viewer, SecurityReader, SecurityAdmin) gave the same responses before and after. The specification showed no differences. All 14 changed executable lines ran, and all 68 tests passed on the after version. Known from the source: the after `authenticate()` raises the same 401, with detail \"Missing or invalid bearer token\" and header `WWW-Authenticate: Bearer`, for both a missing header and an unknown token. That matches docs/authentication.md, so no doc claim was found to be invalidated. This is a statement about the checks that ran, not proof that nothing changed.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "change.diff",
+      "start_line": 23,
+      "end_line": 25,
+      "quote": "+    if credentials is None:"
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 35,
+      "end_line": 39,
+      "quote": "detail=\"Missing or invalid bearer token\","
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 46,
+      "end_line": 50,
+      "quote": "raise _unauthorized()"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the planned requests, sent as the five configured identities, in planned order. Other roles or credentials, such as a malformed Authorization header or a non-Bearer scheme, were not specifically confirmed.",
+    "State was reset and captured only in the assets and findings collections. Other module state, caches or files were not observed.",
+    "Requests ran in process through a test client, without a server, so server-level behavior was not observed.",
+    "Coverage measures whole lines, not branches, and a line that ran is not proof that its behavior was observed.",
+    "The before version of the source was not provided, beyond what the diff shows.",
+    "The test source code and the openapi.json document were not provided."
+  ],
+  "undocumented": []
+}

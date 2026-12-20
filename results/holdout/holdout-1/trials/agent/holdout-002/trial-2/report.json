@@ -1,0 +1,29 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The change splits authenticate() into two checks: a missing header, then an unknown token. Both now raise the same 401, which a new _unauthorized() helper builds. The comparison found no differences: all 2125 planned requests behaved the same, including those sent as the anonymous and invalid-token identities, and the before and after specifications match. Coverage shows that all 14 changed executable lines ran. The after source still returns status 401 with the detail \"Missing or invalid bearer token\" and the header \"WWW-Authenticate: Bearer\". That matches after/docs/authentication.md lines 37-50, so no doc finding was identified. All 68 tests passed on the after version.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 35,
+      "end_line": 39,
+      "quote": "        detail=\"Missing or invalid bearer token\","
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 46,
+      "end_line": 50,
+      "quote": "    if credentials is None:"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the planned requests, sent as the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, in planned order. The reversed and shuffled orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server.",
+    "State was reset and captured only in the assets and findings collections. Other state was neither reset nor captured.",
+    "Coverage counts whole lines, not branches, and a line that ran is not proof that its behavior was observed.",
+    "Unusual Authorization header forms, such as an empty bearer token or a non-Bearer scheme, were checked only to the extent that the plan included them.",
+    "Only the 401 section of after/docs/authentication.md was compared line by line with the after source. The other doc pages were not read, because no behavior or specification difference pointed to them."
+  ],
+  "undocumented": []
+}

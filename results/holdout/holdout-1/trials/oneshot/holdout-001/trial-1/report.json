@@ -1,0 +1,121 @@
+{
+  "classification": "intended_change",
+  "summary": "Known: the `status` query parameter of GET /v1/findings is now `finding_status` in the source (main.py line 71) and in the regenerated OpenAPI. The comparison shows the old `?status=` filter is now ignored, so all findings come back. The PR names this rename explicitly. Docs that still use `status` as the filter are wrong: the parameter table and the example in api/findings.md, and the example request and curl command in quickstart.md. The docs-example test fails on both examples. Two tests in test_resources still use `status` and fail too; that is a test issue, not a docs one. Inferred: the author may not have realised this breaks existing clients, but the PR states the rename specifically. The `status` field of the finding object and of the PATCH body is unchanged.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "The List findings parameter table says the status filter is the query parameter `status`. After the change the parameter is `finding_status`, and `status` is ignored.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 23,
+          "end_line": 27,
+          "quote": "| `status` | With this status |"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 69,
+          "end_line": 74,
+          "quote": "finding_status: FindingStatus | None = None,"
+        },
+        {
+          "path": "change.diff",
+          "start_line": 9,
+          "end_line": 10,
+          "quote": "+            \"name\": \"finding_status\","
+        }
+      ],
+      "fix": "| `finding_status` | With this status |",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The List findings example filters with `status=in_progress` and shows only fnd-015. After the change the `status` filter is ignored, and the API also returns fnd-016 (resolved).",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 29,
+          "end_line": 32,
+          "quote": "GET /v1/findings?asset_id=ast-008&status=in_progress"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 155,
+          "end_line": 157,
+          "quote": "\"test\": \"tests.test_docs::test_docs[examples]\","
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 74,
+          "end_line": 74,
+          "quote": "return store.list_findings(severity, finding_status, asset_id)"
+        }
+      ],
+      "fix": "GET /v1/findings?asset_id=ast-008&finding_status=in_progress",
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The quickstart lists critical open findings with `status=open`, in both the HTTP example and the curl command. After the change `status` is ignored, and the API also returns in_progress and resolved critical findings (fnd-015, fnd-019).",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 46,
+          "end_line": 49,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 74,
+          "end_line": 76,
+          "quote": "curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&status=open\""
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "docs/quickstart.md:46: GET /v1/findings?severity=critical&status=open\\n  body differs"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 71,
+          "end_line": 71,
+          "quote": "finding_status: FindingStatus | None = None,"
+        }
+      ],
+      "fix": "Line 47: `GET /v1/findings?severity=critical&finding_status=open`. Line 75: `curl.exe -H \"Authorization: Bearer lab-viewer-token\" \"http://127.0.0.1:8000/v1/findings?severity=critical&finding_status=open\"`",
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "Importing `status` clashed with the `status` parameter of `list_findings()`, so that parameter is renamed to `finding_status`."
+    },
+    {
+      "path": "pr.md",
+      "start_line": 7,
+      "end_line": 7,
+      "quote": "The OpenAPI document is regenerated, because the spec test requires it to match the app."
+    }
+  ],
+  "not_examined": [
+    "Full comparison.json group bodies, the test sources and store.py; only summaries and the after source of main.py were given",
+    "Identities other than anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin",
+    "State outside the assets and findings collections",
+    "Request orders other than planned, beyond the supervisor's order check",
+    "Whether external clients rely on the old `status` query parameter"
+  ],
+  "undocumented": [
+    "The docs do not say that the old `status` query parameter on GET /v1/findings is now silently ignored, so it returns unfiltered results rather than an error. Clients migrating from `status` may want a note about this."
+  ]
+}

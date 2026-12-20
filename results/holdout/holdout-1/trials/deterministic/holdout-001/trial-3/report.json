@@ -1,0 +1,62 @@
+{
+  "classification": "needs_clarification",
+  "summary": "The PR does not describe every change. Not described: GET /v1/findings.",
+  "question": "The PR does not say whether these changes are intended: GET /v1/findings (for SecurityAdmin, 200 both times with a different body (502 requests); for SecurityAdmin, 200 before and 422 after (1 request); for SecurityAdmin, 422 before and 200 after (1 request); for SecurityReader, 200 both times with a different body (502 requests); for SecurityReader, 200 before and 422 after (1 request); for SecurityReader, 422 before and 200 after (1 request); for Viewer, 200 both times with a different body (502 requests); for Viewer, 200 before and 422 after (1 request); for Viewer, 422 before and 200 after (1 request); the OpenAPI document: parameters added (parameters/query finding_status); the OpenAPI document: parameters removed (parameters/query status)). Are they?",
+  "findings": [
+    {
+      "claim": "GET /v1/findings changed: for SecurityAdmin, 200 both times with a different body (502 requests); for SecurityAdmin, 200 before and 422 after (1 request); for SecurityAdmin, 422 before and 200 after (1 request); for SecurityReader, 200 both times with a different body (502 requests); for SecurityReader, 200 before and 422 after (1 request); for SecurityReader, 422 before and 200 after (1 request); for Viewer, 200 both times with a different body (502 requests); for Viewer, 200 before and 422 after (1 request); for Viewer, 422 before and 200 after (1 request); the OpenAPI document: parameters added (parameters/query finding_status); the OpenAPI document: parameters removed (parameters/query status). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 17,
+          "end_line": 17,
+          "quote": "`GET /v1/findings` returns findings as an array. There is no pagination."
+        },
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "GET /v1/findings?severity=critical&status=open"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 151,
+          "end_line": 151,
+          "quote": "\"status\":200"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 151,
+          "end_line": 151,
+          "quote": "\"status\":200"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 151,
+      "end_line": 151,
+      "quote": "\"status\":200"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the requests in the plan, sent as the configured identities, in planned order. The other two orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server, so no server URL was used. A change to servers can only appear in the specification comparison.",
+    "State was reset and captured only in the collections listed under behavior.tested.state_scope.",
+    "Differences are found and grouped, not interpreted. Whether a difference is intended, a regression or documented is not judged here.",
+    "The PR description, the diff, the source code, the tests and the documentation were not read.",
+    "Each group shows its first three requests as examples. Every request in a group is listed with its line in each run file.",
+    "This report was written by fixed rules, with no model. They match text: they do not judge what the PR, the docs or the observations mean.",
+    "The rules read pr.md, comparison.json, coverage.json and after/docs, and quote the observation lines comparison.json points to. They do not read the source, the tests, test-results.json or before/.",
+    "A change counts as described only when the PR names its endpoint: by path when the PR names any path, otherwise by its resource word. For an access change the PR must also name a role. A sentence that limits its own scope, such as one saying another resource is unchanged, is not understood.",
+    "Docs lines are found by path and by section heading. A table or sentence that describes an operation in other words is not found."
+  ],
+  "undocumented": []
+}

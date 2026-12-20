@@ -1,0 +1,4 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The PR restructures authenticate() into two explicit checks, a missing header and an unknown token, that both raise the same 401 through one helper, and says there are no behavior changes. The comparison found no difference in behavior or in the specification across every observed request, coverage shows that every changed line ran, including both 401 paths, and the tests pass. There is no docs claim to revisit. This does not prove that the two versions behave the same for every possible request."
+}

@@ -1,0 +1,40 @@
+{
+  "classification": "no_change_detected",
+  "summary": "The PR splits authenticate()'s single conditional into two separate checks: one for a missing header and one for an unknown token. Both raise the same 401 through a new _unauthorized() helper, which keeps the status code, the detail \"Missing or invalid bearer token\" and the header \"WWW-Authenticate: Bearer\". The comparison checked 2125 planned requests across 5 identities and found no differences in behavior. It also found no differences in the specification. coverage.json shows that every changed line ran, in both versions. The only place in the docs that describes this behavior is the 401 section of after/docs/authentication.md, and it still matches the after source. No findings.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "comparison.json",
+      "start_line": 397,
+      "end_line": 397,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "comparison.json",
+      "start_line": 573,
+      "end_line": 573,
+      "quote": "\"result\": \"no_differences_found\","
+    },
+    {
+      "path": "coverage.json",
+      "start_line": 19,
+      "end_line": 19,
+      "quote": "\"unreached\": [],"
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 35,
+      "end_line": 39,
+      "quote": "detail=\"Missing or invalid bearer token\","
+    }
+  ],
+  "not_examined": [
+    "Only the planned requests were compared, sent as the identities anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, in planned order. The reversed and shuffled runs count only through the order check.",
+    "Requests ran in process through a test client, without a server. Behavior at the server or proxy level was not observed.",
+    "Only the assets and findings collections were reset and captured. Any other state was not.",
+    "Malformed Authorization headers, for example a non-Bearer scheme or an empty token, were not looked at beyond what the plan covered. coverage.json counts whole lines, not each branch within a line.",
+    "The tests were not rerun. Their results (68 passed) were taken from test-results.json."
+  ],
+  "undocumented": []
+}

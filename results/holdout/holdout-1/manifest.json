@@ -1,0 +1,208 @@
+{
+  "bundles": {
+    "holdout-001": {
+      "files": 67,
+      "sha256": "7b891c037c97a01f8da0d3609bb857224b4d1d45808ea6b51dd083bd84c1f8d5"
+    },
+    "holdout-002": {
+      "files": 67,
+      "sha256": "f2a8df318e95c2b2ac743a9ff224ecb664b5c10ebdeb962e105e9fa8b6d72cae"
+    },
+    "holdout-003": {
+      "files": 67,
+      "sha256": "143ea2c3d9d239fbca769ac0b48ce3ae2875aa57e22036342314b2bd1b3700ed"
+    },
+    "holdout-004": {
+      "files": 67,
+      "sha256": "af1ed8dcab45c491a31265a6fa2f34837ade3359f6b31029816d9aa122352fd9"
+    }
+  },
+  "created": "2026-12-19T23:30:27+00:00",
+  "environment": {
+    "implementation": "CPython",
+    "locked": {
+      "annotated-doc": "0.0.7",
+      "annotated-types": "0.8.0",
+      "anthropic": "2.22.0",
+      "anyio": "4.16.0",
+      "attrs": "26.1.0",
+      "certifi": "2026.11.20",
+      "click": "8.5.1",
+      "colorama": "0.4.6",
+      "docstring-parser": "0.18.0",
+      "fastapi": "0.168.1",
+      "h11": "0.16.0",
+      "httpcore2": "2.18.1",
+      "httpx2": "2.18.1",
+      "idna": "3.22",
+      "iniconfig": "2.3.1",
+      "jiter": "0.21.0",
+      "jsonschema": "4.26.0",
+      "jsonschema-path": "0.5.0",
+      "jsonschema-specifications": "2025.9.1",
+      "lazy-object-proxy": "1.13.1",
+      "openapi-schema-validator": "0.9.0",
+      "openapi-spec-validator": "0.9.0",
+      "opentelemetry-api": "1.46.1",
+      "packaging": "26.4",
+      "pathable": "0.6.0",
+      "pluggy": "1.7.0",
+      "pydantic": "2.14.4",
+      "pydantic-core": "2.50.5",
+      "pydantic-settings": "2.16.4",
+      "pygments": "2.21.0",
+      "pytest": "9.2.0",
+      "python-dotenv": "1.2.4",
+      "pyyaml": "6.0.5",
+      "referencing": "0.37.0",
+      "rfc3339-validator": "0.1.4",
+      "rpds-py": "2026.9.1",
+      "six": "1.17.0",
+      "sniffio": "1.3.1",
+      "starlette": "1.10.0",
+      "truststore": "0.10.5",
+      "typing-extensions": "4.16.0",
+      "typing-inspection": "0.4.5",
+      "uvicorn": "0.58.0"
+    },
+    "lockfile_sha256": "c2e828f5d8f891732a486be7243f311bbee0eade6d9ed91dfd0970081d2e374c",
+    "machine": "AMD64",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "unlocked": {
+      "pip": "26.2.2"
+    }
+  },
+  "files": {
+    "agent/oneshot_prompt.md": "97f0a2fe1d68df1967808b6fab4c6152c16511ec4b5854a7e9ed3ce9497fa5f0",
+    "agent/prompt.md": "10e58abe7857615b54db9b3da692efabdd4b324e29f8be71e624b42799f75970",
+    "agent/settings.json": "ced651b346b245927b62049f958a5d0f2efd86a00110a884a88991d7b137dbfe",
+    "evals/SCORING.md": "6a226594b5d62587d4c91c678ad6bf65c4a5d2e9071062a54dcbc1b1c2ddd84a",
+    "evals/observe.json": "ae1f27937291d98c4a18f91a4c19f2d30fca232356298ee2d62c38926daceecf",
+    "requirements.lock.txt": "c2e828f5d8f891732a486be7243f311bbee0eade6d9ed91dfd0970081d2e374c",
+    "scripts/aggregate_scores.py": "257adc6d521ee956bab02ac4a5b49c8429e4f3b24bc963db18422f48558b86eb",
+    "scripts/baseline_deterministic.py": "0c5fb50f8f9e357c264f132c5f6d0c51421502bc5da11f7f17864e1c0f5cecca",
+    "scripts/baseline_oneshot.py": "f489c5e2d62893142f6e2c69f7dbfc95c467f9cc99673cd2548cb0d7f810f430",
+    "scripts/build_case.py": "0ca8cc95e2b7316c6e104db9318e9b1083f624e99e4cd74c7601bf55ed96cc3e",
+    "scripts/bundle_tools.py": "e6196dc654afd8b9613835406e22bd85775ffe7b3b9f8827175bf1fa4fa58e0c",
+    "scripts/changed_coverage.py": "24dd39176052a17f604c87a03d0f6450199dc6761029a77f0555673683a2cd28",
+    "scripts/compare_runs.py": "cdf8e6f1d3c39aaf89b6b150fc87f7da5dae14914d3228b2dfc655def931035d",
+    "scripts/drift_schema.py": "2028862dd2be5d4dd851503a88852c3f3f68eda9297e845707a100041a8eea2c",
+    "scripts/investigate.py": "520318f1681d65414f88889a742187e78f09579a468171a953b8aa952a1f048f",
+    "scripts/plan_requests.py": "6ecf1f902a734e50daa3fc6e49275ac8831d60c048a2a38ae185b708c99b69cd",
+    "scripts/prepare_case.py": "2ad377b40ec70a0265ec75cfeeeffabe3f2da9fda3e33fe40b7c08868551382e",
+    "scripts/report_rules.py": "7ed474461669ce5bfa23d2805828712699125fd15d1d4593542e19d7171543fc",
+    "scripts/run_eval.py": "1d56233ee5b8d2e2097ab5722ad9cfa46ddc31ecf152b457e11c3757e11461c6",
+    "scripts/run_requests.py": "10766208467bcf17838e561457c12ecdbbc2981e26d47ef1c521ab68b4b5cfac",
+    "scripts/score_report.py": "56d7eb07f23ba2e7de2b1cc9bd2d44fed81d8931c60144d592e8039e63de944c",
+    "scripts/spending.py": "7bcd0c8c99ee05a333235e43b515012d7c88945d290f670d603916b2153fa090",
+    "scripts/supervise_runs.py": "50d16ad663b9c8755e4a33f9a6193a53112239c2f1d6f31be28e5c4b62b4af40"
+  },
+  "format": 1,
+  "git": {
+    "clean": true,
+    "commit": "7c11ecbeb44175585ec6f449ebdb0f8e9575cd1c"
+  },
+  "matrix": {
+    "cases": [
+      "holdout-001",
+      "holdout-002",
+      "holdout-003",
+      "holdout-004"
+    ],
+    "methods": [
+      "agent",
+      "deterministic",
+      "oneshot"
+    ],
+    "split": "holdout",
+    "trials": 3
+  },
+  "methods": {
+    "agent": {
+      "check_rules": false,
+      "config": {
+        "client": {
+          "max_retries": 0,
+          "timeout_seconds": 600
+        },
+        "credentials": "ANTHROPIC_API_KEY, read by scripts/spending.py at run time and never recorded",
+        "effort": "high",
+        "model": "claude-opus-5-5",
+        "prompt_sha256": "10e58abe7857615b54db9b3da692efabdd4b324e29f8be71e624b42799f75970",
+        "provider": "anthropic",
+        "sdk_version": "2.22.0",
+        "settings": {
+          "effort": "high",
+          "max_conversation_tokens": 150000,
+          "max_cost_usd": 2.0,
+          "max_report_attempts": 3,
+          "max_tokens_per_turn": 16000,
+          "max_tool_calls_per_turn": 8,
+          "max_turns": 40,
+          "model": "claude-opus-5-5",
+          "prices_source": "List prices for claude-opus-5-5 from the Claude API reference data dated 2026-11-03. Cache writes are 1.25 times input for the 5-minute cache. Costs computed from these are estimates.",
+          "prices_usd_per_million_tokens": {
+            "cache_read": 0.2,
+            "cache_write": 5.0,
+            "input": 4.0,
+            "output": 20.0
+          },
+          "request_timeout_seconds": 600,
+          "warn_at_fraction": 0.75
+        },
+        "tools_sha256": "ac13fd4d43f9d8391634689420495c7ebc46bdfbc1de158f9d16dc33acd91cec"
+      },
+      "max_cost_usd": 2.0,
+      "paid": true
+    },
+    "deterministic": {
+      "check_rules": true,
+      "config": {
+        "model": null,
+        "rules_sha256": "0c5fb50f8f9e357c264f132c5f6d0c51421502bc5da11f7f17864e1c0f5cecca",
+        "script": "scripts/baseline_deterministic.py"
+      },
+      "max_cost_usd": 0.0,
+      "paid": false
+    },
+    "oneshot": {
+      "check_rules": true,
+      "config": {
+        "client": {
+          "max_retries": 0,
+          "timeout_seconds": 600
+        },
+        "credentials": "ANTHROPIC_API_KEY, read by scripts/spending.py at run time and never recorded",
+        "effort": "high",
+        "model": "claude-opus-5-5",
+        "prompt_sha256": "97f0a2fe1d68df1967808b6fab4c6152c16511ec4b5854a7e9ed3ce9497fa5f0",
+        "provider": "anthropic",
+        "schema_sha256": "34fdc54bec8a32ab0537de8aad7998972f8edc3341fe4138f6499dfc680ac81b",
+        "sdk_version": "2.22.0",
+        "settings": {
+          "effort": "high",
+          "max_conversation_tokens": 150000,
+          "max_cost_usd": 2.0,
+          "max_report_attempts": 3,
+          "max_tokens_per_turn": 16000,
+          "max_tool_calls_per_turn": 8,
+          "max_turns": 40,
+          "model": "claude-opus-5-5",
+          "prices_source": "List prices for claude-opus-5-5 from the Claude API reference data dated 2026-11-03. Cache writes are 1.25 times input for the 5-minute cache. Costs computed from these are estimates.",
+          "prices_usd_per_million_tokens": {
+            "cache_read": 0.2,
+            "cache_write": 5.0,
+            "input": 4.0,
+            "output": 20.0
+          },
+          "request_timeout_seconds": 600,
+          "warn_at_fraction": 0.75
+        }
+      },
+      "max_cost_usd": 2.0,
+      "paid": true
+    }
+  },
+  "type": "evaluation_manifest"
+}

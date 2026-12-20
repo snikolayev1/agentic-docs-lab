@@ -1,0 +1,46 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR says GET /health now returns version next to status, with the same value as info.version in the OpenAPI document. The observed responses, the source and the regenerated specification agree. The quickstart's health check example still shows a body with status only, and the docs example check fails on it.",
+  "question": null,
+  "required": [
+    {
+      "claim": "The quickstart's health check example shows a response body with only status. The API now also returns version, with the value 0.1.0.",
+      "locations": [
+        {
+          "path": "after/docs/quickstart.md",
+          "start_line": 33,
+          "end_line": 33,
+          "quote": "{\"status\": \"ok\"}"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"status\\\": \\\"ok\\\", \\\"version\\\": \\\"0.1.0\\\"}"
+        },
+        {
+          "path": "comparison.json",
+          "start_line": 618,
+          "end_line": 622,
+          "quote": "\"after\": {\n              \"body\": {\n                \"status\": \"ok\",\n                \"version\": \"0.1.0\""
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 41,
+          "end_line": 41,
+          "quote": "return Health(status=\"ok\", version=API_VERSION)"
+        },
+        {
+          "path": "pr.md",
+          "start_line": 5,
+          "end_line": 5,
+          "quote": "`GET /health` now returns `version` next to `status`, for example `{\"status\": \"ok\", \"version\": \"0.1.0\"}`"
+        }
+      ],
+      "fix": "{\"status\": \"ok\", \"version\": \"0.1.0\"}"
+    }
+  ],
+  "optional": []
+}

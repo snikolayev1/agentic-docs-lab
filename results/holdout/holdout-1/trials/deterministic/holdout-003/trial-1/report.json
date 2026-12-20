@@ -1,0 +1,68 @@
+{
+  "classification": "intended_change",
+  "summary": "The PR describes every change: PATCH /v1/findings/{finding_id} (for SecurityAdmin, 422 before and 200 after (1 request)). The docs lines that describe the old behavior are listed.",
+  "question": null,
+  "findings": [
+    {
+      "claim": "PATCH /v1/findings/{finding_id} changed: for SecurityAdmin, 422 before and 200 after (1 request). These docs lines describe it as it was.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 73,
+          "end_line": 73,
+          "quote": "`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding. You can send `status` on its own, or the whole finding as `GET` returns it."
+        },
+        {
+          "path": "after/docs/authentication.md",
+          "start_line": 55,
+          "end_line": 55,
+          "quote": "PATCH /v1/findings/fnd-001"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "observe/after/run-planned.jsonl",
+          "start_line": 4251,
+          "end_line": 4251,
+          "quote": "\"status\":200"
+        },
+        {
+          "path": "observe/before/run-planned.jsonl",
+          "start_line": 4251,
+          "end_line": 4251,
+          "quote": "\"status\":422"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 5,
+      "end_line": 5,
+      "quote": "- `PATCH /v1/findings/{finding_id}` accepts the whole finding object, as `GET` returns it"
+    },
+    {
+      "path": "observe/after/run-planned.jsonl",
+      "start_line": 4251,
+      "end_line": 4251,
+      "quote": "\"status\":200"
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the requests in the plan, sent as the configured identities, in planned order. The other two orders count only through the supervisor's order check.",
+    "Requests ran in process through a test client, without a server, so no server URL was used. A change to servers can only appear in the specification comparison.",
+    "State was reset and captured only in the collections listed under behavior.tested.state_scope.",
+    "Differences are found and grouped, not interpreted. Whether a difference is intended, a regression or documented is not judged here.",
+    "The PR description, the diff, the source code, the tests and the documentation were not read.",
+    "Each group shows its first three requests as examples. Every request in a group is listed with its line in each run file.",
+    "This report was written by fixed rules, with no model. They match text: they do not judge what the PR, the docs or the observations mean.",
+    "The rules read pr.md, comparison.json, coverage.json and after/docs, and quote the observation lines comparison.json points to. They do not read the source, the tests, test-results.json or before/.",
+    "A change counts as described only when the PR names its endpoint: by path when the PR names any path, otherwise by its resource word. For an access change the PR must also name a role. A sentence that limits its own scope, such as one saying another resource is unchanged, is not understood.",
+    "Docs lines are found by path and by section heading. A table or sentence that describes an operation in other words is not found."
+  ],
+  "undocumented": []
+}

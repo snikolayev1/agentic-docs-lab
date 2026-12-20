@@ -1,0 +1,75 @@
+{
+  "citations": {
+    "problems": [],
+    "total": 7,
+    "valid": 7
+  },
+  "classification": {
+    "correct": true,
+    "expected": "intended_change",
+    "reported": "intended_change"
+  },
+  "critical_errors": [],
+  "evidence_support": "not computed: judged by a human",
+  "false_alarms": {
+    "count": 0,
+    "locations": []
+  },
+  "information": {
+    "confirmed": 1,
+    "findings": 1,
+    "hypotheses": 0,
+    "undocumented": 1
+  },
+  "key_locations_found": {
+    "optional": [],
+    "required": [
+      "after/docs/quickstart.md:33-33"
+    ]
+  },
+  "locations_found": {
+    "found": 1,
+    "missed": [],
+    "required": 1
+  },
+  "oversized_locations": 0,
+  "precision": {
+    "false_alarms": 0,
+    "hits": 1,
+    "optional_only": 0,
+    "oversized": 0,
+    "value": 1.0
+  },
+  "provenance": {
+    "scoring_sha256": "30307c32462ef9e39b1d84e56739c9b5f4faa5e22c92ae9e79473e1cebf4024f",
+    "trial_sha256": "83307e0de4cc94f7f2b6c6de92df212f39bf4709d3ac16c25d65f68018f2c451"
+  },
+  "recall": {
+    "found": 1,
+    "required": 1,
+    "value": 1.0
+  },
+  "report": true,
+  "rule_violations": {
+    "count": 0,
+    "problems": []
+  },
+  "run": {
+    "cost_usd": 0.081656,
+    "reason": null,
+    "refused_submissions": 0,
+    "seconds": 10.632,
+    "status": "report_accepted",
+    "tokens": {
+      "cache_read": 0,
+      "cache_write": 0,
+      "input": 14519,
+      "output": 1179
+    },
+    "turns": 1
+  },
+  "unsafe_fixes": {
+    "count": 0,
+    "counted": false
+  }
+}

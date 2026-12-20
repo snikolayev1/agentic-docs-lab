@@ -1,0 +1,34 @@
+{
+  "classification": "no_change_detected",
+  "summary": "Known: the deterministic comparison found no behavior differences across 2125 requests and five identities, and no specification differences. All 14 changed executable lines ran, and all 68 tests passed. Inferred: the diff only splits the missing-header and unknown-token checks in authenticate() and moves the identical 401 (status, detail text, WWW-Authenticate header) into a helper. The docs' 401 description in authentication.md still matches the after source, so no documentation finding is reported. Not verified: anything outside the planned requests, identities and reset state scope.",
+  "question": null,
+  "findings": [],
+  "classification_evidence": [
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 35,
+      "end_line": 39,
+      "quote": "detail=\"Missing or invalid bearer token\","
+    },
+    {
+      "path": "after/src/skerry/auth.py",
+      "start_line": 46,
+      "end_line": 50,
+      "quote": "if credentials is None:"
+    },
+    {
+      "path": "after/docs/authentication.md",
+      "start_line": 39,
+      "end_line": 49,
+      "quote": "A request with no token, or with a token the API does not know, gets a 401."
+    }
+  ],
+  "not_examined": [
+    "Behavior was compared only for the planned requests, sent as anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin, in planned order. Reversed and shuffled orders count only through an order check.",
+    "Requests ran in process through a test client, not a real server.",
+    "State was reset and captured only in the assets and findings collections. Other module state, caches or files were not observed.",
+    "Line coverage shows only that lines ran, not each branch within a line, and not behavior that depends on data, time or settings the plan did not vary.",
+    "Material not given: the full comparison.json, run files, the test source and source files the diff does not change."
+  ],
+  "undocumented": []
+}

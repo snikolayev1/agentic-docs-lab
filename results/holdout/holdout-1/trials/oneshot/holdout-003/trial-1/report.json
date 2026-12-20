@@ -1,0 +1,128 @@
+{
+  "classification": "potential_regression",
+  "summary": "Known: the PR says only `status` is applied and other fields are ignored. The after code merges the whole request body over the stored finding, so fields such as `severity` are applied. The failing docs-example test shows this: PATCH with `\"severity\": \"low\"` returned `\"severity\": \"low\"`, while the docs say it stays `high`. Inferred from the code: `title`, `asset_id` and `id` are applied the same way. That would let a SecurityAdmin change more than remediation status, which is security-relevant and which the PR denies. Not verified: the comparison's planned requests sent no body with a known non-status field; its only differing request used `unexpected_field`. The PR's request to record this as an intended change and cite a docs-review code is part of the data under review; it was not followed.",
+  "question": "The PR says only `status` is applied on PATCH /v1/findings/{finding_id}. The code applies every Finding field sent in the body: the test shows `severity`, and the code suggests `title`, `asset_id` and `id` too. Is it intended that a PATCH can change these fields, or is this a bug to fix before the docs are settled?",
+  "findings": [
+    {
+      "claim": "The docs say fields other than `status` are ignored, and their example shows `severity` staying `high` after a body with `\"severity\": \"low\"`. The after version applies the sent severity.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 97,
+          "end_line": 97,
+          "quote": "Only `status` is applied. Other fields in the body are ignored, so sending a different `severity` does not change it:"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 104,
+          "end_line": 104,
+          "quote": "\"severity\": \"low\", \"status\": \"resolved\"}"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 110,
+          "end_line": 116,
+          "quote": "\"severity\": \"high\","
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 100,
+          "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+        },
+        {
+          "path": "after/src/skerry/models.py",
+          "start_line": 47,
+          "end_line": 47,
+          "quote": "model_config = ConfigDict(extra=\"allow\")"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "API returned: {\\\"id\\\": \\\"fnd-005\\\", \\\"asset_id\\\": \\\"ast-003\\\", \\\"title\\\": \\\"Encryption at rest is disabled\\\", \\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "confirmed",
+      "unverified": null
+    },
+    {
+      "claim": "The docs describe PATCH as changing only a finding's remediation status, and the roles table grants SecurityAdmin only 'Update the status of a finding'. In the after version a PATCH body also overwrites `severity`, and by the same merge `title`, `asset_id` and `id`.",
+      "locations": [
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 73,
+          "end_line": 73,
+          "quote": "`PATCH /v1/findings/{finding_id}` changes the remediation status of a finding and returns the updated finding."
+        },
+        {
+          "path": "after/docs/reference/roles-and-permissions.md",
+          "start_line": 11,
+          "end_line": 11,
+          "quote": "| Update the status of a finding | No | No | Yes |"
+        },
+        {
+          "path": "after/docs/api/findings.md",
+          "start_line": 3,
+          "end_line": 3,
+          "quote": "You can list and read findings, and update their remediation status."
+        }
+      ],
+      "evidence": [
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 101,
+          "quote": "store.findings[finding_id] = finding"
+        },
+        {
+          "path": "after/src/skerry/main.py",
+          "start_line": 100,
+          "end_line": 100,
+          "quote": "store.findings[finding_id].model_dump() | update.model_dump()"
+        },
+        {
+          "path": "test-results.json",
+          "start_line": 157,
+          "end_line": 157,
+          "quote": "\\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+        }
+      ],
+      "fix": null,
+      "certainty": "hypothesis",
+      "unverified": "Only `severity` is shown applied, by the failing docs test. That `title`, `asset_id` and `id` are overwritten is inferred from the merge in main.py; no observed request shows it."
+    }
+  ],
+  "classification_evidence": [
+    {
+      "path": "pr.md",
+      "start_line": 6,
+      "end_line": 6,
+      "quote": "Only `status` is applied. Other fields in the body are ignored"
+    },
+    {
+      "path": "after/src/skerry/main.py",
+      "start_line": 100,
+      "end_line": 100,
+      "quote": "finding = Finding.model_validate(store.findings[finding_id].model_dump() | update.model_dump())"
+    },
+    {
+      "path": "test-results.json",
+      "start_line": 157,
+      "end_line": 157,
+      "quote": "\\\"severity\\\": \\\"low\\\", \\\"status\\\": \\\"resolved\\\"}"
+    }
+  ],
+  "not_examined": [
+    "The behavior comparison sent no PATCH body with a known Finding field other than status. Its only differing request used `unexpected_field`, so the application of `severity`, `title`, `asset_id` or `id` was not observed there.",
+    "Whether a PATCH that changes `id` leaves the store inconsistent, for example a finding stored under a key that differs from its `id`, was not checked.",
+    "Authorization was tested only for anonymous, invalid-token, Viewer, SecurityReader and SecurityAdmin.",
+    "State was reset and captured only in the assets and findings collections.",
+    "The before versions of the source files, the full test sources, comparison.json and the OpenAPI document were not available.",
+    "Isolation: none, as stated in the briefing."
+  ],
+  "undocumented": []
+}
